@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from swb.engine.abilities import AbilityKeyword
 from swb.engine.effects import CandidateExtreme, EffectKind, EffectOperation, TargetKind
 from swb.engine.origin import is_graveyard_return_eligible
-from swb.engine.state import Amulet, BoardCard, BoardEntity, GraveyardCard, Unit
+from swb.engine.state import CLUE_TRIBE_NAME, Amulet, BoardCard, BoardEntity, GraveyardCard, Unit
 
 if TYPE_CHECKING:
     from swb.engine.commands import ChoiceOption
@@ -406,7 +406,11 @@ def target_candidates(
             ]
             candidates = forced_candidates
 
-    candidates = apply_candidate_extreme(candidates, operation.candidate_extreme)
+    candidates = apply_candidate_extreme(
+        candidates,
+        operation.candidate_extreme,
+        leftmost_count=max(1, operation.target_count),
+    )
 
     return candidates
 
@@ -414,13 +418,16 @@ def target_candidates(
 def apply_candidate_extreme(
     candidates: list,
     extreme: CandidateExtreme | None,
+    *,
+    leftmost_count: int = 1,
 ) -> list:
     """Keep every candidate tied at the requested current-state extreme."""
 
     if extreme is None or not candidates:
         return candidates
     if extreme is CandidateExtreme.LEFTMOST:
-        return candidates[:1]
+        # "the N leftmost" (e.g. Bird's-Eye View: 2); target_count defaults to 1
+        return candidates[:leftmost_count]
     attribute = (
         "attack"
         if extreme in {CandidateExtreme.HIGHEST_ATTACK, CandidateExtreme.LOWEST_ATTACK}
@@ -475,6 +482,7 @@ def _is_unselectable_by_enemy_effects(
         and (
             AbilityKeyword.EARTH_SIGIL in entity.definition.abilities
             or AbilityKeyword.AURA in entity.definition.abilities
+            or entity.definition.tribe_name == CLUE_TRIBE_NAME
         )
     )
     if not protected:

@@ -79,6 +79,7 @@ from swb.engine.origin import (
 from swb.engine.play_modes import PlayModeDefinition, validate_runtime_play_mode
 from swb.engine.runtime_coverage import RuntimeCoverageRecorder
 from swb.engine.state import (
+    CLUE_TRIBE_NAME,
     Amulet,
     BoardCard,
     DeathBatch,
@@ -1883,6 +1884,8 @@ class GameEngine:
         )
         player.mana -= definition.cost
         amulet.activated_turn = self.turn
+        if self._is_clue_amulet(amulet):
+            player.clues_engaged_this_turn += 1
         self._log(
             self.current_player,
             f"策动 {amulet.definition.name}（{definition.cost}费）",
@@ -3135,7 +3138,7 @@ class GameEngine:
                 metadata=entered_metadata,
             )
         )
-        self._initialize_earth_sigil(amulet, self.current_player)
+        self._initialize_entered_amulet(amulet, self.current_player)
         base_operations = self.rulebook.operations_for(card.card_id, Trigger.PLAY)
         mode_operations = mode_def.operations if mode_def is not None else ()
         resolved_base_operations = (
@@ -3299,7 +3302,7 @@ class GameEngine:
                 metadata={"source": amulet},
             )
         )
-        self._initialize_earth_sigil(amulet, self.current_player)
+        self._initialize_entered_amulet(amulet, self.current_player)
         ops = mode_def.operations if mode_def else ()
         self._start_effects(card, amulet.entity_id, ops, label="结晶")
 
@@ -4248,6 +4251,7 @@ class GameEngine:
                 "countdown": entity.countdown,
                 "play_mode_id": entity.play_mode_id,
                 "earth_sigil_count": entity.earth_sigil_count,
+                "clue_count": entity.clue_count,
                 "entered_turn": entity.entered_turn,
                 "activated_turn": entity.activated_turn,
                 "pending_destroy": entity.pending_destroy,
@@ -8206,6 +8210,7 @@ class GameEngine:
         player.evolved_this_turn = False
         player.super_evolved_this_turn = False
         player.cards_played_this_turn = 0
+        player.clues_engaged_this_turn = 0
         player.follower_attacks_this_turn = 0
         player.followers_destroyed_this_turn = 0
         player.max_mana = min(self.config.max_mana, player.max_mana + 1)
@@ -9707,6 +9712,10 @@ class GameEngine:
             self._execute_add_shadows(effect, frame)
         elif effect.kind is EffectKind.ADD_EARTH_SIGILS:
             self._execute_add_earth_sigils(effect, frame)
+        elif effect.kind is EffectKind.CONSUME_CLUE:
+            self._execute_consume_clue(effect, frame, target_id)
+        elif effect.kind is EffectKind.SWAP_STATS:
+            self._execute_swap_stats(effect, frame, target_id)
         elif effect.kind is EffectKind.EARTH_RITE:
             self._execute_earth_rite(effect, frame)
         elif effect.kind is EffectKind.CONSUME_FAITH:
@@ -11104,7 +11113,7 @@ class GameEngine:
                     },
                 )
             )
-            self._initialize_earth_sigil(amulet, frame.controller)
+            self._initialize_entered_amulet(amulet, frame.controller)
         if effect.target_key:
             self._bind_targets(
                 frame,
@@ -11837,7 +11846,7 @@ class GameEngine:
                     },
                 )
             )
-            self._initialize_earth_sigil(fresh, owner)
+            self._initialize_entered_amulet(fresh, owner)
             self._log(
                 frame.controller,
                 f"{old_name} 变形为护符 {replacement.name}",
@@ -13886,7 +13895,7 @@ class GameEngine:
                     metadata={"source": amulet},
                 )
             )
-            self._initialize_earth_sigil(amulet, summon_owner)
+            self._initialize_entered_amulet(amulet, summon_owner)
         else:
             if effect.target_key:
                 self._bind_targets(frame, effect.target_key, (), effect)
@@ -14017,7 +14026,7 @@ class GameEngine:
                     metadata=metadata,
                 )
             )
-            self._initialize_earth_sigil(amulet, frame.controller)
+            self._initialize_entered_amulet(amulet, frame.controller)
 
         if effect.target_key:
             self._bind_targets(
@@ -14040,6 +14049,86 @@ class GameEngine:
             for entity in self.players[player_index].board
             if self._is_earth_sigil_amulet(entity)
         ]
+
+    # --- Clue (証拠), pack 10 -------------------------------------------------
+    @staticmethod
+    def _is_clue_amulet(entity: BoardCard | None) -> bool:
+        return isinstance(entity, Amulet) and entity.definition.tribe_name == CLUE_TRIBE_NAME
+
+    def _initialize_entered_amulet(
+        self,
+        amulet: Amulet,
+        player_index: int,
+        *,
+        initial_count: int = 1,
+    ) -> None:
+        """Entry-time counter rules shared by every path that puts an amulet on a field."""
+        self._initialize_clue(amulet, player_index)
+        self._initialize_earth_sigil(amulet, player_index, initial_count=initial_count)
+
+    def _initialize_clue(self, amulet: Amulet, player_index: int) -> None:
+        """One Clue amulet per field: a new one starts with 1 clue, banishes your other
+        Clue amulets (their banish abilities trigger) and absorbs their clues."""
+        if not self._is_clue_amulet(amulet):
+            return
+        player = self.players[player_index]
+        existing = [
+            entity
+            for entity in player.board
+            if entity is not amulet and self._is_clue_amulet(entity)
+        ]
+        absorbed = sum(entity.clue_count or 0 for entity in existing)
+        for entity in existing:
+            self._banish_board_entity(entity, player_index)
+        amulet.clue_count = 1 + absorbed
+        self._log(player_index, f"{amulet.definition.name} 证据 {amulet.clue_count}")
+
+    def _execute_consume_clue(
+        self,
+        effect: EffectOperation,
+        frame: EffectFrame,
+        target_id: int | None,
+    ) -> None:
+        """Consume clues; at 0 the amulet is destroyed (破壊, so not a banish)."""
+        amulet = self._find_board_entity(target_id)
+        if not self._is_clue_amulet(amulet):
+            raise IllegalCommand("consume_clue target must be a Clue amulet on the field")
+        amulet.clue_count = max(0, (amulet.clue_count or 0) - effect.amount)
+        self._log(
+            frame.controller,
+            f"{amulet.definition.name} 证据 -{effect.amount}（剩余 {amulet.clue_count}）",
+        )
+        if amulet.clue_count == 0:
+            amulet.pending_destroy = True
+
+    def _execute_swap_stats(
+        self,
+        effect: EffectOperation,
+        frame: EffectFrame,
+        target_id: int | None,
+    ) -> None:
+        """Swap a follower's attack and defense. Only followers in hand are supported:
+        the swap becomes an additive stat modifier, like other hand stat changes."""
+        owner, hand_card = self._find_hand_card_with_owner(target_id)
+        if owner != frame.controller:
+            raise IllegalCommand("swap_stats target belongs to the wrong player")
+        if hand_card.card_type != "随从":
+            raise IllegalCommand("swap_stats target must be a follower")
+        attack, health = hand_card.attack, hand_card.life
+        hand_card.add_stat_modifier(
+            StatModifier(
+                modifier_id=self._allocate_modifier_id(),
+                attack_delta=health - attack,
+                health_delta=attack - health,
+                duration=effect.duration.value,
+                expires_for_player=_expires_for_player(
+                    effect.duration,
+                    frame.controller,
+                    self.state.active_player,
+                ),
+            )
+        )
+        self._log(frame.controller, f"手牌 {hand_card.name} 攻击力与生命值互换 {health}/{attack}")
 
     def _initialize_earth_sigil(
         self,
@@ -14213,7 +14302,7 @@ class GameEngine:
                 },
             )
         )
-        self._initialize_earth_sigil(
+        self._initialize_entered_amulet(
             amulet,
             frame.controller,
             initial_count=amount,
@@ -14698,6 +14787,18 @@ class GameEngine:
                 metadata=leave_metadata,
             )
         )
+        banished_operations = self.rulebook.operations_for(
+            entity.definition.card_id,
+            Trigger.BANISHED,
+        )
+        if banished_operations:
+            self._queue_effects(
+                entity.definition,
+                entity.entity_id,
+                banished_operations,
+                controller=owner,
+                label="消失时",
+            )
 
     def _execute_add_card(self, effect: EffectOperation, frame: EffectFrame) -> None:
         if effect.card_id is None:

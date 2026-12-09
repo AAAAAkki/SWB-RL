@@ -21,7 +21,7 @@
       }
     },
     "rules": {
-      "path": "E:/SWB project/data/rules",
+      "path": "/home/zjiang/svwb/third_party/SWB-RL/data/rules",
       "sha256": "449230d69db016ff99fa27de963f89adc9ac9ac5b54e913991ffe3314e4f2017"
     },
     "source_failure_report": {
@@ -684,6 +684,7 @@
               "source",
               {
                 "activated_turn": 17,
+                "clue_count": null,
                 "countdown": null,
                 "definition": [
                   90031210,
@@ -20326,6 +20327,7 @@
               "source",
               {
                 "activated_turn": 17,
+                "clue_count": null,
                 "countdown": null,
                 "definition": [
                   90031210,
@@ -44759,6 +44761,7 @@
             "board": [
               {
                 "activated_turn": 17,
+                "clue_count": null,
                 "countdown": null,
                 "definition": [
                   90031210,
@@ -46319,7 +46322,7 @@
         "winner": null
       }
     },
-    "snapshot_sha256": "445106e337cbb1d5ddca6bbc99fe774a2cdacd120f40d1de9042e3d35533d854",
+    "snapshot_sha256": "f5be578866813f496a19f064120702e9d60e9e8c66865e50b10b14145e607568",
     "command": {
       "action": 107,
       "command_type": "SuperEvolve",
@@ -46865,7 +46868,7 @@
         }
       ]
     },
-    "final_snapshot_sha256": "892a14328879f54f3f4b413a94e631b9202521f892cd7f7a42db7af6c902b4de"
+    "final_snapshot_sha256": "d43a1949e48865968ff03c3d302b1629122256600282611b37cfef727d051b97"
   },
   "expectation": {
     "official_expected": {

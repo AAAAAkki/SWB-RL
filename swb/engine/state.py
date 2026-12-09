@@ -1064,6 +1064,10 @@ class Unit(BoardEntity):
         ]
 
 
+# Tribe of every 【証拠】 (Clue) amulet: merged on entry, consumed by Engage, Aura-protected.
+CLUE_TRIBE_NAME = "证据"
+
+
 @dataclass
 class Amulet(BoardEntity):
     countdown: int | None = None
@@ -1072,6 +1076,8 @@ class Amulet(BoardEntity):
     entered_turn: int = 0
     activated_turn: int | None = None
     pending_destroy: bool = False
+    # Clue (証拠) count; None for non-Clue amulets. Merged on entry, destroyed at 0.
+    clue_count: int | None = None
 
 
 BoardCard = Unit | Amulet
@@ -1151,6 +1157,7 @@ class PlayerState:
     super_evolved_this_turn: bool = False
     followers_evolved_this_match: int = 0
     cards_played_this_turn: int = 0
+    clues_engaged_this_turn: int = 0
     follower_attacks_this_turn: int = 0
     followers_destroyed_this_turn: int = 0
     cooperation: int = 0

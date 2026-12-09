@@ -293,6 +293,8 @@ def evaluate_condition(cond: Condition | None, ctx: EvalContext | None) -> bool:
         return opponent.max_mana >= OVERFLOW_MAX_MANA_THRESHOLD
     elif t == ConditionType.CONTROLLER_COMBO_AT_LEAST:
         return player.cards_played_this_turn >= cond.value
+    elif t == ConditionType.CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST:
+        return player.clues_engaged_this_turn >= cond.value
     elif t == ConditionType.OPPONENT_COMBO_AT_LEAST:
         return opponent.cards_played_this_turn >= cond.value
     elif t == ConditionType.CONTROLLER_FOLLOWER_ATTACKS_THIS_TURN_AT_MOST:
@@ -399,6 +401,22 @@ def evaluate_condition(cond: Condition | None, ctx: EvalContext | None) -> bool:
         )
     elif t == ConditionType.TARGET_HAS_KEYWORD:
         return isinstance(target, Unit) and target.has_keyword(cond.keyword or "")
+    elif t in {
+        ConditionType.SOURCE_ATTACK_LESS_THAN_HEALTH,
+        ConditionType.SOURCE_ATTACK_GREATER_THAN_HEALTH,
+    }:
+        if isinstance(source, Unit):
+            attack, health = source.attack, source.health
+        elif ctx.source_snapshot is not None:
+            attack = getattr(ctx.source_snapshot, "attack", None)
+            health = ctx.source_snapshot.health
+        else:
+            return False
+        if attack is None or health is None:
+            return False
+        if t is ConditionType.SOURCE_ATTACK_LESS_THAN_HEALTH:
+            return attack < health
+        return attack > health
 
     raise ValueError(f"Unknown condition type: {t}")
 
@@ -566,6 +584,10 @@ def evaluate_expression(expr: ValueExpression | None, ctx: EvalContext | None) -
         )
     elif t == ExprType.CONTROLLER_COMBO:
         return player.cards_played_this_turn if player else 0
+    elif t == ExprType.CONTROLLER_CLUES:
+        if player is None:
+            return 0
+        return sum(getattr(entity, "clue_count", None) or 0 for entity in player.board)
     elif t == ExprType.OPPONENT_COMBO:
         return opponent.cards_played_this_turn if opponent else 0
     elif t == ExprType.CONTROLLER_EARTH_SIGILS:

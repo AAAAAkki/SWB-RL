@@ -83,6 +83,10 @@ class ConditionType(str, Enum):
         "board_has_other_card_with_event_source_base_cost"
     )
     LISTENER_ACTIVATION_COUNT_EQUALS = "listener_activation_count_equals"
+    # Clue (証拠) mechanic and attack/defense comparisons (svwb-ai, pack 10)
+    SOURCE_ATTACK_LESS_THAN_HEALTH = "source_attack_less_than_health"
+    SOURCE_ATTACK_GREATER_THAN_HEALTH = "source_attack_greater_than_health"
+    CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST = "controller_clues_engaged_this_turn_at_least"
 
 
 class ExprType(str, Enum):
@@ -132,6 +136,7 @@ class ExprType(str, Enum):
     )
     CONTROLLER_ENTERED_FOLLOWER_COUNT = "controller_entered_follower_count"
     DISTRIBUTED_VALUE = "distributed_value"
+    CONTROLLER_CLUES = "controller_clues"
 
 
 @dataclass
@@ -266,6 +271,8 @@ class EffectKind(str, Enum):
     RANDOM_CHOICE = "random_choice"
     RANDOM_DISTRIBUTE = "random_distribute"
     REPLAY_SOURCE_FANFARE = "replay_source_fanfare"
+    CONSUME_CLUE = "consume_clue"
+    SWAP_STATS = "swap_stats"
 
 
 class CandidateExtreme(str, Enum):

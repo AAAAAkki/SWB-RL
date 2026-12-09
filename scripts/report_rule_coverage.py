@@ -289,6 +289,23 @@ def _classify_card(
     return result
 
 
+def _cards_checking_engagement(rulebook: RuleBook) -> set[int]:
+    """Cards whose rules test "you've Engaged a Clue amulet this turn" reference Engage
+    structurally even without their own activation or amulet_activated listener."""
+    from swb.engine.effects import ConditionType
+
+    wanted = ConditionType.CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST
+
+    def conditions_hit(conditions) -> bool:
+        return any(c.type is wanted or conditions_hit(c.conditions) for c in conditions)
+
+    return {
+        card_id
+        for (card_id, _), operations in rulebook._rules.items()
+        if any(conditions_hit(op.conditions) for op in _iter_nested_operations(operations))
+    }
+
+
 def _build_coverage_report(db_path: str, rules_dir: str) -> dict:
     if not os.path.exists(db_path):
         raise FileNotFoundError(f"Database not found: {db_path}")
@@ -436,6 +453,7 @@ def _build_coverage_report(db_path: str, rules_dir: str) -> dict:
             support_map,
             activation_cards=(
                 set(rulebook._activation_defs)
+                | _cards_checking_engagement(rulebook)
                 | {
                     card_id
                     for card_id, definitions in rulebook._listener_defs.items()

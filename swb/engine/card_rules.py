@@ -609,6 +609,7 @@ class Trigger(str, Enum):
     INVOKE = "invoke"
     ACTIVATE = "activate"
     DISCARDED = "discarded"
+    BANISHED = "banished"
 
 
 @dataclass(frozen=True)
@@ -3440,7 +3441,14 @@ def _parse_operation(
         or raw_target_count_expr is not None
         or bool(duplicate_fields)
     )
-    if has_multi_target_fields and target not in _MULTI_TARGET_TARGETS:
+    leftmost_n = (  # "the N leftmost" over a board-wide target, e.g. Bird's-Eye View
+        candidate_extreme is CandidateExtreme.LEFTMOST
+        and raw_target_count is not None
+        and raw_target_count_expr is None
+        and not duplicate_fields
+        and target.value.startswith("all_")
+    )
+    if has_multi_target_fields and target not in _MULTI_TARGET_TARGETS and not leftmost_n:
         raise ValueError(
             f"{error_prefix}: multi-target fields require a selected or "
             "random board target (selected own_hand is also supported), "
@@ -4608,6 +4616,28 @@ def _parse_operation(
                 f"{source_file}/amount card {card_id}: "
                 f"REANIMATE amount must be an integer, got {raw_amount!r}"
             )
+
+    if kind is EffectKind.CONSUME_CLUE:
+        if target is not TargetKind.SELF:
+            raise ValueError(
+                f"{source_file} card {card_id}: consume_clue requires the self "
+                f"target (the Clue amulet), got {target.value!r}"
+            )
+        if raw_amount is None or isinstance(raw_amount, (bool, dict)):
+            raise ValueError(
+                f"{source_file}/amount card {card_id}: consume_clue requires a "
+                "positive integer amount"
+            )
+        if _parse_non_negative_int(raw_amount, f"{source_file}/amount", card_id) <= 0:
+            raise ValueError(
+                f"{source_file}/amount card {card_id}: consume_clue amount must be positive"
+            )
+
+    if kind is EffectKind.SWAP_STATS and target is not TargetKind.SELF:
+        raise ValueError(
+            f"{source_file} card {card_id}: swap_stats supports only the self "
+            f"target (a follower in hand), got {target.value!r}"
+        )
 
     if kind is EffectKind.ADD_COMBO:
         if target not in (TargetKind.OWN_LEADER, TargetKind.ENEMY_LEADER):
