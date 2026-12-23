@@ -1061,6 +1061,10 @@ class GameEngine:
             name: value
             for name, value in self.__dict__.items()
             if name not in excluded
+            # svwb-ai: methods bound to this engine (the ability host's trigger hooks) must not be
+            # pickled: restore() would bind them to an unpickled ghost copy of the engine, and
+            # triggers (e.g. Clash) would then run on that copy instead of the restored engine.
+            and getattr(value, "__self__", None) is not self
         }
         compatibility = (
             self.player_classes,
