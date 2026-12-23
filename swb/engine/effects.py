@@ -87,6 +87,7 @@ class ConditionType(str, Enum):
     SOURCE_ATTACK_LESS_THAN_HEALTH = "source_attack_less_than_health"
     SOURCE_ATTACK_GREATER_THAN_HEALTH = "source_attack_greater_than_health"
     CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST = "controller_clues_engaged_this_turn_at_least"
+    CONTROLLER_AMULETS_ENGAGED_THIS_TURN_AT_LEAST = "controller_amulets_engaged_this_turn_at_least"
 
 
 class ExprType(str, Enum):
@@ -273,6 +274,8 @@ class EffectKind(str, Enum):
     REPLAY_SOURCE_FANFARE = "replay_source_fanfare"
     CONSUME_CLUE = "consume_clue"
     SWAP_STATS = "swap_stats"
+    # "Spend X play points to ..." (svwb-ai): follow-ups live in necromancy_operations
+    SPEND_MANA = "spend_mana"
 
 
 class CandidateExtreme(str, Enum):
@@ -281,6 +284,7 @@ class CandidateExtreme(str, Enum):
     LOWEST_ATTACK = "lowest_attack"
     HIGHEST_HEALTH = "highest_health"
     LOWEST_HEALTH = "lowest_health"
+    LOWEST_COST = "lowest_cost"  # hand cards only (Bunnies of Desolation)
 
 
 class EmptyDeckOutcome(str, Enum):
@@ -477,6 +481,8 @@ class BoardFilter:
     damaged: bool | None = None
     attacked_this_turn: bool | None = None
     keyword: str | None = None
+    # svwb-ai: "a card with Last Words" (printed, not removed, or granted)
+    has_last_words: bool | None = None
 
     def _matches_definition(self, card: CardDefinition) -> bool:
         return (
@@ -503,6 +509,9 @@ class BoardFilter:
                 getattr(ability, "value", str(ability))
                 for ability in card.abilities
             }
+        ) and (
+            self.has_last_words is None
+            or _printed_last_words(card) is self.has_last_words
         )
 
     def matches_entity(self, entity: Any) -> bool:
@@ -535,7 +544,41 @@ class BoardFilter:
             attacked = attacks_remaining < attacks_per_turn
             if attacked is not self.attacked_this_turn:
                 return False
+        if (
+            self.has_last_words is not None
+            and entity_has_last_words(entity) is not self.has_last_words
+        ):
+            return False
         return True
+
+
+LAST_WORDS_KEYWORD = "谢幕曲"
+
+
+def _printed_last_words(card: CardDefinition) -> bool:
+    from swb.engine.abilities import normalize_keyword_name
+
+    return any(
+        normalize_keyword_name(keyword) == LAST_WORDS_KEYWORD
+        for keyword in card.keywords
+    )
+
+
+def entity_has_last_words(entity: Any) -> bool:
+    """Whether a board card would run a Last Words ability when it leaves the field.
+
+    Printed Last Words come from the card's keywords (like upstream's history filters), so
+    data that only mentions 【谢幕曲】 must be corrected at import. Followers can lose them
+    (ability removal) or be granted extra ones; amulets always keep theirs.
+    """
+    if getattr(entity, "granted_last_words", None):
+        return True
+    if getattr(entity, "printed_abilities_removed", False) or getattr(
+        entity, "last_words_removed", False
+    ):
+        return False
+    definition = getattr(entity, "definition", None)
+    return definition is not None and _printed_last_words(definition)
 
 
 @dataclass(frozen=True)
@@ -563,6 +606,7 @@ class EffectOperation:
     bind_successful_targets: bool = False
     condition_target_key: str | None = None
     earth_rite_operations: tuple["EffectOperation", ...] = ()
+    # Follow-ups that run once a cost is paid: Necromancy (shadows) or spend_mana (play points)
     necromancy_operations: tuple["EffectOperation", ...] = ()
     faith_id: str | None = None
     faith_ability_id: str | None = None

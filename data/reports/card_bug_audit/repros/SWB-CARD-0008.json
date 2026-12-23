@@ -413,7 +413,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           []
         ],
@@ -502,7 +507,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           []
         ],
@@ -1213,7 +1223,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -1592,7 +1607,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -1824,7 +1844,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           []
         ],
@@ -2361,7 +2386,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -4558,7 +4588,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -5775,7 +5810,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           [
             [
@@ -8152,7 +8192,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -8645,7 +8690,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           [
             [
@@ -9185,7 +9235,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -12382,7 +12437,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -12492,7 +12552,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           [
             [
@@ -12726,7 +12791,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           []
         ],
@@ -14421,7 +14491,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           []
         ],
@@ -17597,7 +17672,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              4
+            ]
+          ],
           [],
           []
         ],
@@ -20401,7 +20481,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           []
         ],
@@ -20932,7 +21017,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           []
         ],
@@ -22618,7 +22708,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           []
         ],
@@ -25039,7 +25134,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           []
         ],
@@ -27505,7 +27605,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           []
         ],
@@ -30453,7 +30558,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              3
+            ]
+          ],
           [],
           []
         ],
@@ -35505,7 +35615,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           []
         ],
@@ -36227,7 +36342,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           []
         ],
@@ -36323,7 +36443,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           []
         ],
@@ -36412,7 +36537,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              0
+            ]
+          ],
           [],
           []
         ],
@@ -37325,7 +37455,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           [
             [
@@ -38638,7 +38773,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              1
+            ]
+          ],
           [],
           [
             [
@@ -39530,7 +39670,12 @@
           null,
           null,
           0,
-          [],
+          [
+            [
+              "cards_played_this_turn",
+              2
+            ]
+          ],
           [],
           [
             [
@@ -46322,7 +46467,7 @@
         "winner": null
       }
     },
-    "snapshot_sha256": "f5be578866813f496a19f064120702e9d60e9e8c66865e50b10b14145e607568",
+    "snapshot_sha256": "c39aa5c542c29926dde20880fac141c89b3983cf3f3a02b2c10409072f7e9e6a",
     "command": {
       "action": 107,
       "command_type": "SuperEvolve",
@@ -46868,7 +47013,7 @@
         }
       ]
     },
-    "final_snapshot_sha256": "d43a1949e48865968ff03c3d302b1629122256600282611b37cfef727d051b97"
+    "final_snapshot_sha256": "e85015d89f8ca400f6debbe6ade3a1508d14e6f3777c3ab24345cc5ee05a5e2b"
   },
   "expectation": {
     "official_expected": {

@@ -294,16 +294,25 @@ def _cards_checking_engagement(rulebook: RuleBook) -> set[int]:
     structurally even without their own activation or amulet_activated listener."""
     from swb.engine.effects import ConditionType
 
-    wanted = ConditionType.CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST
+    wanted = {
+        ConditionType.CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST,
+        ConditionType.CONTROLLER_AMULETS_ENGAGED_THIS_TURN_AT_LEAST,
+    }
 
     def conditions_hit(conditions) -> bool:
-        return any(c.type is wanted or conditions_hit(c.conditions) for c in conditions)
+        return any(c.type in wanted or conditions_hit(c.conditions) for c in conditions)
 
-    return {
+    checking_rules = {
         card_id
         for (card_id, _), operations in rulebook._rules.items()
         if any(conditions_hit(op.conditions) for op in _iter_nested_operations(operations))
     }
+    crest_sources = {  # crests (emblems) whose triggers react to Engage
+        emblem.source_card_id
+        for emblem in rulebook._emblem_defs.values()
+        if any(trigger.trigger == "amulet_activated" for trigger in emblem.triggers)
+    }
+    return checking_rules | crest_sources
 
 
 def _build_coverage_report(db_path: str, rules_dir: str) -> dict:

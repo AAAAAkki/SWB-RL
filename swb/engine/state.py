@@ -1158,6 +1158,7 @@ class PlayerState:
     followers_evolved_this_match: int = 0
     cards_played_this_turn: int = 0
     clues_engaged_this_turn: int = 0
+    amulets_engaged_this_turn: int = 0
     follower_attacks_this_turn: int = 0
     followers_destroyed_this_turn: int = 0
     cooperation: int = 0

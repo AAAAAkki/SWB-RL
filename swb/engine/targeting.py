@@ -274,6 +274,9 @@ def hand_candidates(
         candidates = [
             card for card in candidates if card.card_type == "随从"
         ]
+    if operation.candidate_extreme is CandidateExtreme.LOWEST_COST and candidates:
+        lowest = min(card.current_cost for card in candidates)
+        candidates = [card for card in candidates if card.current_cost == lowest]
     return candidates
 
 

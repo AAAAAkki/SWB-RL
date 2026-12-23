@@ -49,6 +49,8 @@ class EvalContext:
     turn: int = 0
     destroyed_followers: tuple[DestroyedFollowerRecord, ...] = ()
     follower_entries: tuple[FollowerEntryRecord, ...] = ()
+    # Combo as of the turn end, for "At the end of your turn, Combo (X)" listeners (see resolution)
+    controller_combo_override: int | None = None
 
     @property
     def controller_player(self) -> PlayerState:
@@ -292,9 +294,16 @@ def evaluate_condition(cond: Condition | None, ctx: EvalContext | None) -> bool:
     elif t == ConditionType.OPPONENT_OVERFLOW:
         return opponent.max_mana >= OVERFLOW_MAX_MANA_THRESHOLD
     elif t == ConditionType.CONTROLLER_COMBO_AT_LEAST:
-        return player.cards_played_this_turn >= cond.value
+        combo = (
+            ctx.controller_combo_override
+            if ctx.controller_combo_override is not None
+            else player.cards_played_this_turn
+        )
+        return combo >= cond.value
     elif t == ConditionType.CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST:
         return player.clues_engaged_this_turn >= cond.value
+    elif t == ConditionType.CONTROLLER_AMULETS_ENGAGED_THIS_TURN_AT_LEAST:
+        return player.amulets_engaged_this_turn >= cond.value
     elif t == ConditionType.OPPONENT_COMBO_AT_LEAST:
         return opponent.cards_played_this_turn >= cond.value
     elif t == ConditionType.CONTROLLER_FOLLOWER_ATTACKS_THIS_TURN_AT_MOST:
@@ -583,6 +592,8 @@ def evaluate_expression(expr: ValueExpression | None, ctx: EvalContext | None) -
             else 0
         )
     elif t == ExprType.CONTROLLER_COMBO:
+        if ctx is not None and ctx.controller_combo_override is not None:
+            return ctx.controller_combo_override
         return player.cards_played_this_turn if player else 0
     elif t == ExprType.CONTROLLER_CLUES:
         if player is None:

@@ -38,7 +38,7 @@
     },
     "combat": {
       "path": "data/reports/card_bug_audit/combat_endgame_random_audit.json",
-      "sha256": "446ec0fc406b5758e487fc86e66e5acf97e0c5e374b91e70e8dd8314ea845e49"
+      "sha256": "3d8f0632d7264e029c3a9148cd0de912e2cedbd8967ace9f0b7c92a425d3cb0a"
     },
     "runtime": {
       "path": "data/reports/card_bug_audit/runtime_coverage.json",
@@ -66,7 +66,7 @@
     },
     "stage_1_13": {
       "path": "data/reports/card_bug_audit/stage_1_13_repro_closure.json",
-      "sha256": "e3950a6249f07fc38fd28b370f8726ba6b0a20ce7a95589da36d9195be7edd9e"
+      "sha256": "1fe2d56897e6976ca84b3c9e510257dc5e6efe0cb11d863ca72f1453b2282f86"
     }
   },
   "scope": {

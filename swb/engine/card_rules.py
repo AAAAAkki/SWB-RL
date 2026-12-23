@@ -48,6 +48,7 @@ from swb.engine.listeners import (
     SourceRelation,
 )
 from swb.engine.events import EventType
+from swb.engine.state import DeathCause
 from swb.engine.play_modes import (
     MAX_SPECIAL_MODES_PER_CARD,
     PlayModeDefinition,
@@ -105,6 +106,7 @@ _OUTPUT_BINDING_EFFECTS = frozenset({
     EffectKind.DRAW_FILTERED,
     EffectKind.REANIMATE,
     EffectKind.ADD_CARD,
+    EffectKind.COPY_RANDOM_ENEMY_DECK_TO_HAND,
 })
 
 
@@ -276,6 +278,7 @@ def _parse_board_filter(
     super_evolved_key = f"{prefix}super_evolved_filter"
     damaged_key = f"{prefix}damaged_filter"
     attacked_this_turn_key = f"{prefix}attacked_this_turn_filter"
+    has_last_words_key = f"{prefix}has_last_words_filter"
 
     card_type = raw.get(card_type_key)
     if card_type is not None:
@@ -406,6 +409,12 @@ def _parse_board_filter(
                 "must be boolean"
             )
 
+    has_last_words = raw.get(has_last_words_key)
+    if has_last_words is not None and not isinstance(has_last_words, bool):
+        raise ValueError(
+            f"{source_path}/{has_last_words_key} card {card_id}: must be boolean"
+        )
+
     if evolved is False and super_evolved is True:
         raise ValueError(
             f"{source_path} card {card_id}: super_evolved=true conflicts "
@@ -430,6 +439,7 @@ def _parse_board_filter(
             super_evolved,
             damaged,
             attacked_this_turn,
+            has_last_words,
         )
     ):
         return None
@@ -449,6 +459,7 @@ def _parse_board_filter(
         super_evolved=super_evolved,
         damaged=damaged,
         attacked_this_turn=attacked_this_turn,
+        has_last_words=has_last_words,
     )
 
 
@@ -1383,6 +1394,7 @@ def _parse_listener_definition(
         raw.get("event_filter"),
         source_path,
         card_id,
+        allow_leave_causes=event is EventType.ENTITY_LEFT_PLAY,
     )
     if event_filter is not None and event in {
         EventType.TURN_STARTED,
@@ -1418,10 +1430,16 @@ def _parse_listener_definition(
     )
 
 
+# Leave causes an entity_left_play event can carry (DeathCause values plus merges).
+_LEAVE_CAUSES = frozenset(cause.value for cause in DeathCause) | {"earth_sigil_merge"}
+
+
 def _parse_event_card_filter(
     raw: dict | None,
     source_path: str,
     card_id: int,
+    *,
+    allow_leave_causes: bool = False,
 ) -> EventCardFilter | None:
     if raw is None:
         return None
@@ -1441,6 +1459,7 @@ def _parse_event_card_filter(
         "keyword",
         "enhanced",
         "cost_changed",
+        "leave_causes",
     }
     unknown = sorted(set(raw) - allowed)
     if unknown:
@@ -1545,6 +1564,25 @@ def _parse_event_card_filter(
         raise ValueError(
             f"{source_path}/event_filter/cost_changed: must be boolean"
         )
+    leave_causes: tuple[str, ...] = ()
+    if "leave_causes" in raw:
+        if not allow_leave_causes:
+            raise ValueError(
+                f"{source_path}/event_filter/leave_causes: only valid for "
+                "entity_left_play listeners"
+            )
+        raw_causes = raw["leave_causes"]
+        if (
+            not isinstance(raw_causes, list)
+            or not raw_causes
+            or any(cause not in _LEAVE_CAUSES for cause in raw_causes)
+            or len(set(raw_causes)) != len(raw_causes)
+        ):
+            raise ValueError(
+                f"{source_path}/event_filter/leave_causes: must be a non-empty list "
+                f"of distinct causes from {sorted(_LEAVE_CAUSES)}"
+            )
+        leave_causes = tuple(raw_causes)
     return EventCardFilter(
         card_type=card_type,
         class_id=class_id,
@@ -1559,6 +1597,7 @@ def _parse_event_card_filter(
         keyword=keyword,
         enhanced=enhanced,
         cost_changed=cost_changed,
+        leave_causes=leave_causes,
     )
 
 
@@ -3215,7 +3254,16 @@ def _parse_operation(
                 f"{source_file}/candidate_extreme card {card_id}: invalid "
                 f"candidate extreme {raw_candidate_extreme!r}"
             ) from exc
-        if target not in _BOARD_EXTREME_TARGETS and target is not TargetKind.ALL_LEADERS:
+        hand_lowest_cost = (
+            candidate_extreme is CandidateExtreme.LOWEST_COST
+            and target is TargetKind.RANDOM_OWN_HAND
+        )
+        if candidate_extreme is CandidateExtreme.LOWEST_COST and not hand_lowest_cost:
+            raise ValueError(
+                f"{source_file}/candidate_extreme card {card_id}: lowest_cost "
+                "requires target random_own_hand"
+            )
+        if not hand_lowest_cost and target not in _BOARD_EXTREME_TARGETS and target is not TargetKind.ALL_LEADERS:
             raise ValueError(
                 f"{source_file}/candidate_extreme card {card_id}: requires "
                 "a board candidate target or all_leaders"
@@ -4564,12 +4612,12 @@ def _parse_operation(
         )
 
     necromancy_ops: tuple = ()
-    if kind is EffectKind.NECROMANCY:
+    if kind in (EffectKind.NECROMANCY, EffectKind.SPEND_MANA):
         raw_inner = raw.get("operations")
         if not isinstance(raw_inner, list) or len(raw_inner) == 0:
             raise ValueError(
                 f"{source_file} card {card_id}: "
-                f"NECROMANCY requires non-empty 'operations' list"
+                f"{kind.name} requires non-empty 'operations' list"
             )
         necromancy_ops = tuple(
             _parse_operation(
@@ -4587,17 +4635,24 @@ def _parse_operation(
         if raw_amount is None or raw_amount is True or raw_amount is False:
             raise ValueError(
                 f"{source_file}/amount card {card_id}: "
-                f"NECROMANCY requires a non-negative integer amount, got {raw_amount!r}"
+                f"{kind.name} requires a non-negative integer amount, got {raw_amount!r}"
             )
         if not isinstance(raw_amount, (int, float)) or raw_amount < 0:
             raise ValueError(
                 f"{source_file}/amount card {card_id}: "
-                f"NECROMANCY amount must be a non-negative integer, got {raw_amount!r}"
+                f"{kind.name} amount must be a non-negative integer, got {raw_amount!r}"
             )
         if isinstance(raw_amount, float) and raw_amount != int(raw_amount):
             raise ValueError(
                 f"{source_file}/amount card {card_id}: "
-                f"NECROMANCY amount must be an integer, got {raw_amount!r}"
+                f"{kind.name} amount must be an integer, got {raw_amount!r}"
+            )
+        if kind is EffectKind.SPEND_MANA and (
+            target is not TargetKind.OWN_LEADER or raw_amount == 0
+        ):
+            raise ValueError(
+                f"{source_file} card {card_id}: spend_mana requires the "
+                "own_leader target and a positive amount"
             )
 
     if kind is EffectKind.REANIMATE:
@@ -5683,6 +5738,7 @@ def _parse_operation(
             "target_tribe_id_filter", "target_tribe_name_filter",
             "target_evolved_filter", "target_super_evolved_filter",
             "target_damaged_filter", "target_attacked_this_turn_filter",
+            "target_has_last_words_filter",
             "exclude_source",
         }
         if unknown_target_exists_keys:
@@ -6204,6 +6260,7 @@ def _parse_expression(raw: dict, source_path: str, card_id: int) -> ValueExpress
                 "evolved",
                 "super_evolved",
                 "damaged",
+                "has_last_words",
             }
             unknown_filter_keys = set(raw_filter) - allowed_filter_keys
             if unknown_filter_keys:
@@ -6227,6 +6284,7 @@ def _parse_expression(raw: dict, source_path: str, card_id: int) -> ValueExpress
                     "evolved": "evolved_filter",
                     "super_evolved": "super_evolved_filter",
                     "damaged": "damaged_filter",
+                    "has_last_words": "has_last_words_filter",
                 }[key]: value
                 for key, value in raw_filter.items()
             }

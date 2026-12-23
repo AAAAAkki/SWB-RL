@@ -230,6 +230,7 @@ _OUTPUT_BINDING_EFFECTS = frozenset({
     EffectKind.DRAW_FILTERED,
     EffectKind.REANIMATE,
     EffectKind.ADD_CARD,
+    EffectKind.COPY_RANDOM_ENEMY_DECK_TO_HAND,  # keep in sync with card_rules._OUTPUT_BINDING_EFFECTS
 })
 
 
@@ -1884,6 +1885,7 @@ class GameEngine:
         )
         player.mana -= definition.cost
         amulet.activated_turn = self.turn
+        player.amulets_engaged_this_turn += 1
         if self._is_clue_amulet(amulet):
             player.clues_engaged_this_turn += 1
         self._log(
@@ -1947,6 +1949,7 @@ class GameEngine:
         bound_target_snapshots: (
             dict[str, tuple[BoundTargetSnapshot, ...]] | None
         ) = None,
+        controller_combo_override: int | None = None,
     ) -> EvalContext:
         return EvalContext(
             controller=controller,
@@ -1977,6 +1980,7 @@ class GameEngine:
             turn=self.turn,
             destroyed_followers=tuple(self.state.destroyed_followers),
             follower_entries=tuple(self.state.follower_entries),
+            controller_combo_override=controller_combo_override,
         )
 
     def _target_conditions_met(
@@ -7856,7 +7860,12 @@ class GameEngine:
             self._suspend_turn_end(player_index, "transition")
             return
         self._refund_pending_extra_pp(player_index)
-        self._emit(GameEvent(EventType.TURN_ENDED, player_index))
+        self._emit(GameEvent(
+            EventType.TURN_ENDED,
+            player_index,
+            # the counter is reset below, before queued TURN_ENDED listeners run
+            metadata={"cards_played_this_turn": self.players[player_index].cards_played_this_turn},
+        ))
         self._log(player_index, "结束回合")
         self.players[player_index].cards_played_this_turn = 0
         self.players[player_index].follower_attacks_this_turn = 0
@@ -8211,6 +8220,7 @@ class GameEngine:
         player.super_evolved_this_turn = False
         player.cards_played_this_turn = 0
         player.clues_engaged_this_turn = 0
+        player.amulets_engaged_this_turn = 0
         player.follower_attacks_this_turn = 0
         player.followers_destroyed_this_turn = 0
         player.max_mana = min(self.config.max_mana, player.max_mana + 1)
@@ -9730,6 +9740,8 @@ class GameEngine:
             self._execute_random_distribute(effect, frame)
         elif effect.kind is EffectKind.NECROMANCY:
             self._execute_necromancy(effect, frame, target_id)
+        elif effect.kind is EffectKind.SPEND_MANA:
+            self._execute_spend_mana(effect, frame, target_id)
         elif effect.kind is EffectKind.REANIMATE:
             self._execute_reanimate(effect, frame, target_id)
         elif effect.kind is EffectKind.SUMMON_FROM_GRAVEYARD:
@@ -10875,6 +10887,8 @@ class GameEngine:
                 frame.controller,
                 f"{frame.source_name} 复制失败：敌方牌组为空",
             )
+            if effect.target_key:
+                self._bind_targets(frame, effect.target_key, (), effect)
             return
 
         selected = self.random.sample(
@@ -10883,6 +10897,7 @@ class GameEngine:
         )
         player = self.players[frame.controller]
         copied_count = 0
+        copied_cards: list[HandCard] = []
         for raw_card in selected:
             definition = (
                 raw_card.definition
@@ -10923,6 +10938,7 @@ class GameEngine:
                     for modifier in raw_card.cost_modifiers
                 ]
             copied_count += 1
+            copied_cards.append(copied)
             self._emit(
                 GameEvent(
                     EventType.CARD_ADDED_TO_HAND,
@@ -10944,6 +10960,17 @@ class GameEngine:
                         "cost_after": copied.current_cost,
                     },
                 )
+            )
+        if effect.target_key:  # e.g. Wolfraud's Super-Evolve: "Reduce their costs by 1"
+            self._bind_targets(
+                frame,
+                effect.target_key,
+                tuple(card.entity_id for card in copied_cards),
+                effect,
+                snapshots=tuple(
+                    self._bound_hand_snapshot(frame.controller, card)
+                    for card in copied_cards
+                ),
             )
         self._log(
             frame.controller,
@@ -12110,6 +12137,26 @@ class GameEngine:
             label="死灵术",
         )
 
+    def _execute_spend_mana(
+        self, effect: EffectOperation, frame: EffectFrame, target_id: int | None,
+    ) -> None:
+        """"Spend X play points to do Y" (svwb-ai): with fewer than X PP nothing happens."""
+        cost = effect.amount
+        if effect.amount_expr is not None:
+            cost = evaluate_expression(effect.amount_expr, self._build_eval_context(frame, target_id))
+        player = self.players[frame.controller]
+        if player.mana < cost:
+            return
+        self._commit_extra_pp_for_cost(frame.controller, cost)  # like any other PP payment
+        before = player.mana
+        player.mana -= cost
+        self._log(frame.controller, f"消费 {cost} 点能量：{before} → {player.mana}")
+        self._queue_effects_from_frame(
+            frame,
+            effect.necromancy_operations,
+            label="消费能量",
+        )
+
     def _execute_reanimate(
         self, effect: EffectOperation, frame: EffectFrame, target_id: int | None,
     ) -> None:
@@ -12503,6 +12550,7 @@ class GameEngine:
         controller: int,
         source_entity_id: int | None,
         emblem_entity_id: int | None = None,
+        listener_activation_count: int = 0,
     ) -> bool:
         if operation.kind is EffectKind.TARGET_EXISTS:
             branch_ops = (
@@ -12521,6 +12569,7 @@ class GameEngine:
                 self._eval_context(
                     controller,
                     source_entity_id=source_entity_id,
+                    listener_activation_count=listener_activation_count,
                 ),
             )
             if condition_state is PartialConditionResult.TRUE:
@@ -12537,6 +12586,7 @@ class GameEngine:
                     controller,
                     source_entity_id,
                     emblem_entity_id,
+                    listener_activation_count,
                 )
                 for branch_operation in branch_ops
             )
@@ -12545,6 +12595,7 @@ class GameEngine:
             self._eval_context(
                 controller,
                 source_entity_id=source_entity_id,
+                listener_activation_count=listener_activation_count,
             ),
         )
         if condition_state is PartialConditionResult.FALSE:
@@ -12948,6 +12999,17 @@ class GameEngine:
         self._queue_next_card_listener(batch_id)
         self._continue_effects()
 
+    @staticmethod
+    def _turn_end_combo(batch: dict, owner: int) -> int | None:
+        """Combo of the player whose own TURN_ENDED event triggered this listener batch.
+
+        The engine resets that player's counter right after emitting the event, but
+        "At the end of your turn, Combo (X)" abilities read it as of the turn end.
+        """
+        if batch.get("event_type") != EventType.TURN_ENDED.value or batch.get("event_player") != owner:
+            return None
+        return (batch.get("event_metadata") or {}).get("cards_played_this_turn")
+
     def _queue_next_card_listener(self, batch_id: int) -> None:
         batch = self._listener_batches.get(batch_id)
         if batch is None:
@@ -13002,6 +13064,7 @@ class GameEngine:
                         owner,
                         source_entity_id=entity_id,
                         source_spellboost_count=source_spellboost_count,
+                        controller_combo_override=self._turn_end_combo(batch, owner),
                     ),
                 )
                 if result is not PartialConditionResult.TRUE:
@@ -13174,6 +13237,11 @@ class GameEngine:
         if event_filter is None:
             return True
         metadata = event_metadata or {}
+        if (
+            event_filter.leave_causes
+            and metadata.get("cause") not in event_filter.leave_causes
+        ):
+            return False
         if event_type == "card_fused":
             definitions = metadata.get("material_definitions", ())
             return isinstance(definitions, tuple) and any(
@@ -13269,6 +13337,7 @@ class GameEngine:
                 ctx = self._eval_context(
                     player_index,
                     source_entity_id=batch.get("source_id"),
+                    listener_activation_count=ei.activation_counts.get(trigger_index, 0) + 1,
                     attack_target_entity_id=(
                         batch.get("attack_target_entity_id")
                     ),
@@ -13287,6 +13356,7 @@ class GameEngine:
                     player_index,
                     batch.get("source_id"),
                     ei.entity_id,
+                    listener_activation_count=ei.activation_counts.get(trigger_index, 0) + 1,
                 )
                 for operation in tr.operations
             ):
@@ -13324,6 +13394,8 @@ class GameEngine:
                 ),
             )
             frame.event_source_entity_id = batch.get("source_id")
+            # lets crest triggers step through "activate the next unused ability" sequences
+            frame.listener_activation_count = ei.activation_counts.get(trigger_index, 0) + 1
             frame.emblem_batch_id = batch_id
             frame.emblem_activation_owner = player_index
             frame.emblem_activation_entity_id = ei.entity_id
@@ -14707,9 +14779,36 @@ class GameEngine:
         )
 
     def _execute_banish(self, target_id: int | None, frame: EffectFrame) -> None:
+        for owner, player in enumerate(self.players):
+            if target_id is not None and target_id in player.hand_entity_ids:
+                self._banish_hand_card(owner, target_id)
+                return
         entity = self._find_board_entity(target_id)
         owner = self._entity_owner(entity.entity_id)
         self._banish_board_entity(entity, owner)
+
+    def _banish_hand_card(self, owner: int, entity_id: int) -> None:
+        """Banish (消滅) a card from a hand: no graveyard, no discard abilities."""
+        player = self.players[owner]
+        index = player.hand_entity_ids.index(entity_id)
+        hand_card = player.hand.pop(index)
+        player.hand_entity_ids.pop(index)
+        definition = hand_card.definition if isinstance(hand_card, HandCard) else hand_card
+        player.banished.append(definition)
+        self._log(owner, f"手牌 {definition.name} 被消失")
+        self._emit(
+            GameEvent(
+                EventType.CARD_BANISHED,
+                owner,
+                source_id=entity_id,
+                metadata={
+                    "source": hand_card,
+                    "card_id": definition.card_id,
+                    "definition": definition,
+                    "from_zone": "hand",
+                },
+            )
+        )
 
     def _execute_banish_same_name(
         self,

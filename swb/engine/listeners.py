@@ -64,6 +64,9 @@ class EventCardFilter:
     keyword: str | None = None
     enhanced: bool | None = None
     cost_changed: bool | None = None
+    # svwb-ai: entity_left_play only; the event's "cause" must be one of these (checked by
+    # the resolver, which sees the event metadata)
+    leave_causes: tuple[str, ...] = ()
 
     def matches(
         self,
