@@ -496,6 +496,10 @@ class GameEngine:
                 )
             )
         )
+        if Trigger.ATTACK in triggers and source.granted_attack_abilities:  # svwb-ai: granted Strikes
+            pending = pending + tuple(
+                (Trigger.ATTACK, operations) for operations in source.granted_attack_abilities
+            )
         if not pending:
             return
         for trigger, operations in reversed(pending):
@@ -1954,6 +1958,7 @@ class GameEngine:
             dict[str, tuple[BoundTargetSnapshot, ...]] | None
         ) = None,
         controller_combo_override: int | None = None,
+        emblem_countdown: int | None = None,
     ) -> EvalContext:
         return EvalContext(
             controller=controller,
@@ -1985,6 +1990,7 @@ class GameEngine:
             destroyed_followers=tuple(self.state.destroyed_followers),
             follower_entries=tuple(self.state.follower_entries),
             controller_combo_override=controller_combo_override,
+            emblem_countdown=emblem_countdown,
         )
 
     def _target_conditions_met(
@@ -5514,6 +5520,7 @@ class GameEngine:
             ))
         actual = min(modified_amount, health_before)
         target_player.health -= actual
+        target_player.leader_damage_taken_this_turn += actual  # svwb-ai
 
         self._emit(GameEvent(
             EventType.DAMAGE_APPLIED, controller,
@@ -8225,6 +8232,7 @@ class GameEngine:
         player.cards_played_this_turn = 0
         player.clues_engaged_this_turn = 0
         player.amulets_engaged_this_turn = 0
+        player.leader_damage_taken_this_turn = 0
         player.follower_attacks_this_turn = 0
         player.followers_destroyed_this_turn = 0
         player.max_mana = min(self.config.max_mana, player.max_mana + 1)
@@ -8852,7 +8860,19 @@ class GameEngine:
             source_snapshot=frame.source_snapshot,
             attack_target_entity_id=frame.attack_target_entity_id,
             bound_target_snapshots=frame._target_binding_snapshots,
+            emblem_countdown=self._frame_emblem_countdown(frame),
         )
+
+    def _frame_emblem_countdown(self, frame: EffectFrame) -> int | None:
+        """svwb-ai: the current count of the crest whose trigger this frame resolves."""
+        entity_id = frame.emblem_activation_entity_id
+        if entity_id is None:
+            return None
+        for player in self.players:
+            for emblem in player.emblems:
+                if emblem.entity_id == entity_id:
+                    return emblem.countdown
+        return None
 
     def _resolve_amount(self, operation: EffectOperation, ctx: EvalContext) -> int:
         if operation.amount_expr is not None:
@@ -9654,6 +9674,8 @@ class GameEngine:
             self._execute_add_random_keywords(effect, frame, target_id)
         elif effect.kind is EffectKind.GRANT_LAST_WORDS:
             self._execute_grant_last_words(effect, frame, target_id)
+        elif effect.kind is EffectKind.GRANT_ATTACK_ABILITY:
+            self._execute_grant_attack_ability(effect, frame, target_id)
         elif effect.kind is EffectKind.GRANT_EFFECT_DESTROY_IMMUNITY:
             self._execute_grant_effect_destroy_immunity(frame, target_id)
         elif effect.kind is EffectKind.REMOVE_KEYWORD:
@@ -10039,6 +10061,34 @@ class GameEngine:
         except IllegalCommand:
             return None
         return target if isinstance(target, Unit) else None
+
+    def _execute_grant_attack_ability(
+        self,
+        effect: EffectOperation,
+        frame: EffectFrame,
+        target_id: int | None,
+    ) -> None:
+        """svwb-ai: give a follower on the field a Strike ability (run when it attacks)."""
+        target = self._grantable_follower_target(target_id)
+        if not isinstance(target, Unit):
+            return
+        if not effect.granted_operations:
+            raise IllegalCommand("grant_attack_ability requires operations")
+        target.granted_attack_abilities.append(effect.granted_operations)
+        self._emit(
+            GameEvent(
+                EventType.CARD_ABILITY_GRANTED,
+                frame.controller,
+                source_id=frame.source_entity_id,
+                target_id=target.entity_id,
+                metadata={
+                    "card_id": target.definition.card_id,
+                    "ability": "attack",
+                    "zone": "board",
+                    "source_card_id": frame.source_card_id,
+                },
+            )
+        )
 
     def _execute_grant_last_words(
         self,
@@ -11248,6 +11298,12 @@ class GameEngine:
             if target is not None
             else (snapshot.definition if snapshot is not None else None)
         )
+        if definition is None and effect.target is TargetKind.SELF:
+            # "Last Words: Summon a copy of this card" (svwb-ai; Reaper's Due grants it): the source
+            # has left play, so copy the card it was, from the state kept for such effects.
+            source = frame.source_snapshot
+            if source is not None and source.entity_id == target_id:
+                definition = self.card_resolver(source.card_id)
         if definition is None:
             return
         if definition.card_type != "随从":
@@ -11361,6 +11417,7 @@ class GameEngine:
             source.granted_turn_end_abilities
         )
         unit.granted_last_words = list(source.granted_last_words)
+        unit.granted_attack_abilities = list(source.granted_attack_abilities)  # svwb-ai
         unit.random_choice_history = dict(source.random_choice_history)
         unit.effect_destroy_immunity = source.effect_destroy_immunity
         unit.barrier_charges = source.barrier_charges
@@ -13280,6 +13337,22 @@ class GameEngine:
                     mode.mode_id == mode_id and mode.is_enhance
                     for mode in self.rulebook.modes_for(card_id)
                 )
+                # svwb-ai: a card played by Accelerate is a spell, and by Crystallize an amulet, so
+                # "whenever you play a follower" does not see it (Gabriel, Charitable Angel).
+                played_as = next(
+                    (
+                        mode.resulting_card_type
+                        for mode in self.rulebook.modes_for(card_id)
+                        if mode.mode_id == mode_id and mode.resulting_card_type
+                    ),
+                    None,
+                )
+                if (
+                    isinstance(definition, CardDefinition)
+                    and played_as is not None
+                    and played_as != definition.card_type
+                ):
+                    definition = replace(definition, card_type=played_as)
         return event_filter.matches(
             definition if isinstance(definition, CardDefinition) else None,
             source,
@@ -13911,6 +13984,9 @@ class GameEngine:
                 self._bind_targets(frame, effect.target_key, (), effect)
             self._log(frame.controller, f"{frame.source_name} 召唤失败：场地已满")
             return
+        if effect.play_mode is not None:
+            self._summon_in_play_mode(effect, frame, card_def, summon_owner)
+            return
         if card_def.card_type == "随从":
             origin = origin_for_summoned_card(card_def)
             unit = self._summon_follower_to_board(
@@ -13984,6 +14060,44 @@ class GameEngine:
                 frame.controller,
                 f"{frame.source_name} 召唤失败：{card_def.card_type} 类型不可召唤",
             )
+
+    def _summon_in_play_mode(
+        self,
+        effect: EffectOperation,
+        frame: EffectFrame,
+        card_def: CardDefinition,
+        summon_owner: int,
+    ) -> None:
+        """svwb-ai: summon a card in a crystallize mode's form, as playing it that way would."""
+        mode_def = next(
+            (mode for mode in self.rulebook.modes_for(card_def.card_id) if mode.mode_id == effect.play_mode),
+            None,
+        )
+        if mode_def is None or not mode_def.is_crystallize:
+            raise IllegalCommand(
+                f"SUMMON play_mode {effect.play_mode!r} is not a crystallize mode of card {card_def.card_id}"
+            )
+        amulet = Amulet(
+            definition=card_def,
+            entity_id=self.state.allocate_entity_id(),
+            countdown=mode_def.countdown,
+            play_mode_id=mode_def.mode_id,
+            entered_turn=self.turn,
+            origin=origin_for_summoned_card(card_def),
+        )
+        self.players[summon_owner].board.append(amulet)
+        if effect.target_key:
+            self._bind_targets(frame, effect.target_key, (amulet.entity_id,), effect)
+        self._log(frame.controller, f"{frame.source_name} 召唤结晶 {card_def.name}")
+        self._emit(
+            GameEvent(
+                EventType.AMULET_ENTERED,
+                summon_owner,
+                source_id=amulet.entity_id,
+                metadata={"source": amulet},
+            )
+        )
+        self._initialize_entered_amulet(amulet, summon_owner)
 
     def _execute_summon_from_deck(
         self,
@@ -14173,6 +14287,8 @@ class GameEngine:
         """Consume clues; at 0 the amulet is destroyed (破壊, so not a banish)."""
         amulet = self._find_board_entity(target_id)
         if not self._is_clue_amulet(amulet):
+            if effect.target is TargetKind.ALL_OWN_AMULETS:
+                return  # consuming from another card: only the Clue amulet has clues
             raise IllegalCommand("consume_clue target must be a Clue amulet on the field")
         amulet.clue_count = max(0, (amulet.clue_count or 0) - effect.amount)
         self._log(
@@ -15439,6 +15555,13 @@ class GameEngine:
             and self._event_counts_as_evolution(event)
         ):
             return "follower_evolved"
+        if (  # svwb-ai: a leader took damage; dispatched for that leader's owner
+            event.type is EventType.DAMAGE_APPLIED
+            and event.target_id is None
+            and event.amount > 0
+            and "target_player" in event.metadata
+        ):
+            return "leader_damaged"
         return trigger
 
     def _resolve_event_queue(self) -> None:
@@ -15575,7 +15698,11 @@ class GameEngine:
                 self._dispatch_emblem_triggers(
                     event.player_index,
                     emblem_trigger,
-                    event_player=event.player_index,
+                    event_player=(  # svwb-ai: leader damage belongs to the damaged leader's owner
+                        event.metadata["target_player"]
+                        if emblem_trigger == "leader_damaged"
+                        else event.player_index
+                    ),
                     source_id=event.source_id,
                     event_metadata=event.metadata,
                     eligible_sources=event.emblem_sources,
@@ -15719,7 +15846,11 @@ class GameEngine:
                 self._dispatch_emblem_triggers(
                     event.player_index,
                     emblem_trigger,
-                    event_player=event.player_index,
+                    event_player=(  # svwb-ai: leader damage belongs to the damaged leader's owner
+                        event.metadata["target_player"]
+                        if emblem_trigger == "leader_damaged"
+                        else event.player_index
+                    ),
                     source_id=event.source_id,
                     event_metadata=event.metadata,
                     eligible_sources=event.emblem_sources,
@@ -18236,9 +18367,10 @@ class GameEngine:
         }.get(event)
         if structured_trigger is not None:
             trigger, keyword = structured_trigger
-            if (
-                keyword not in source.definition.abilities
-                and self.rulebook.operations_for(source.definition.card_id, trigger)
+            if keyword not in source.definition.abilities and (
+                self.rulebook.operations_for(source.definition.card_id, trigger)
+                # svwb-ai: a granted Strike runs even without a printed one
+                or (trigger is Trigger.ATTACK and source.granted_attack_abilities)
             ):
                 self._execute_trigger_rules(
                     trigger,

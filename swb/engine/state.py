@@ -621,6 +621,10 @@ class Unit(BoardEntity):
     granted_last_words: list[tuple[EffectOperation, ...]] = field(
         default_factory=list
     )
+    # svwb-ai: granted Strike abilities (grant_attack_ability), run when this follower attacks
+    granted_attack_abilities: list[tuple[EffectOperation, ...]] = field(
+        default_factory=list
+    )
     random_choice_history: dict[str, tuple[int, ...]] = field(
         default_factory=dict
     )
@@ -696,6 +700,7 @@ class Unit(BoardEntity):
         self.turn_end_banish_timings.clear()
         self.granted_turn_end_abilities.clear()
         self.granted_last_words.clear()
+        self.granted_attack_abilities.clear()
         self.random_choice_history.clear()
         self.effect_destroy_immunity = False
         self._adjust_attack_capacity(old_capacity)
@@ -1159,6 +1164,7 @@ class PlayerState:
     cards_played_this_turn: int = 0
     clues_engaged_this_turn: int = 0
     amulets_engaged_this_turn: int = 0
+    leader_damage_taken_this_turn: int = 0  # svwb-ai: damage this player's leader took this turn
     follower_attacks_this_turn: int = 0
     followers_destroyed_this_turn: int = 0
     cooperation: int = 0

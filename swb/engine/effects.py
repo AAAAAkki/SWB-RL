@@ -88,6 +88,11 @@ class ConditionType(str, Enum):
     SOURCE_ATTACK_GREATER_THAN_HEALTH = "source_attack_greater_than_health"
     CONTROLLER_CLUES_ENGAGED_THIS_TURN_AT_LEAST = "controller_clues_engaged_this_turn_at_least"
     CONTROLLER_AMULETS_ENGAGED_THIS_TURN_AT_LEAST = "controller_amulets_engaged_this_turn_at_least"
+    # svwb-ai (Set 11): the controller's leader took damage this turn; Neutral cards in hand and
+    # deck; clues on the controller's field.
+    CONTROLLER_LEADER_DAMAGED_THIS_TURN = "controller_leader_damaged_this_turn"
+    CONTROLLER_NEUTRAL_CARDS_IN_HAND_AND_DECK_AT_LEAST = "controller_neutral_cards_in_hand_and_deck_at_least"
+    CONTROLLER_CLUES_AT_LEAST = "controller_clues_at_least"
 
 
 class ExprType(str, Enum):
@@ -138,6 +143,7 @@ class ExprType(str, Enum):
     CONTROLLER_ENTERED_FOLLOWER_COUNT = "controller_entered_follower_count"
     DISTRIBUTED_VALUE = "distributed_value"
     CONTROLLER_CLUES = "controller_clues"
+    EMBLEM_COUNTDOWN = "emblem_countdown"  # svwb-ai: the count of the crest whose trigger is resolving
 
 
 @dataclass
@@ -205,6 +211,7 @@ class EffectKind(str, Enum):
     ADD_KEYWORD = "add_keyword"
     ADD_RANDOM_KEYWORDS = "add_random_keywords"
     GRANT_LAST_WORDS = "grant_last_words"
+    GRANT_ATTACK_ABILITY = "grant_attack_ability"  # svwb-ai: give a follower a Strike ability
     GRANT_EFFECT_DESTROY_IMMUNITY = "grant_effect_destroy_immunity"
     REMOVE_KEYWORD = "remove_keyword"
     REMOVE_ALL_ABILITIES = "remove_all_abilities"
@@ -621,6 +628,8 @@ class EffectOperation:
     deck_filter_cost_expr: ValueExpression | None = None
     board_filter: BoardFilter | None = None
     candidate_extreme: CandidateExtreme | None = None
+    # svwb-ai: summon the card in this play mode's form (a crystallize mode: "summon a crystallized X")
+    play_mode: str | None = None
     then_operations: tuple["EffectOperation", ...] = ()
     else_operations: tuple["EffectOperation", ...] = ()
     choose_one_options: tuple["ChooseOneOption", ...] = ()

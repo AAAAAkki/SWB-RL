@@ -51,6 +51,7 @@ class EvalContext:
     follower_entries: tuple[FollowerEntryRecord, ...] = ()
     # Combo as of the turn end, for "At the end of your turn, Combo (X)" listeners (see resolution)
     controller_combo_override: int | None = None
+    emblem_countdown: int | None = None  # svwb-ai: the resolving crest's count (emblem_countdown)
 
     @property
     def controller_player(self) -> PlayerState:
@@ -304,6 +305,14 @@ def evaluate_condition(cond: Condition | None, ctx: EvalContext | None) -> bool:
         return player.clues_engaged_this_turn >= cond.value
     elif t == ConditionType.CONTROLLER_AMULETS_ENGAGED_THIS_TURN_AT_LEAST:
         return player.amulets_engaged_this_turn >= cond.value
+    elif t == ConditionType.CONTROLLER_LEADER_DAMAGED_THIS_TURN:
+        return player.leader_damage_taken_this_turn > 0
+    elif t == ConditionType.CONTROLLER_NEUTRAL_CARDS_IN_HAND_AND_DECK_AT_LEAST:
+        cards = (*player.hand, *player.deck)
+        # Deck entries are CardDefinitions until an effect changes them (then DeckCard wrappers).
+        return sum(1 for card in cards if getattr(card, "definition", card).class_id == 0) >= cond.value
+    elif t == ConditionType.CONTROLLER_CLUES_AT_LEAST:
+        return sum(getattr(entity, "clue_count", None) or 0 for entity in player.board) >= cond.value
     elif t == ConditionType.OPPONENT_COMBO_AT_LEAST:
         return opponent.cards_played_this_turn >= cond.value
     elif t == ConditionType.CONTROLLER_FOLLOWER_ATTACKS_THIS_TURN_AT_MOST:
@@ -595,6 +604,8 @@ def evaluate_expression(expr: ValueExpression | None, ctx: EvalContext | None) -
         if ctx is not None and ctx.controller_combo_override is not None:
             return ctx.controller_combo_override
         return player.cards_played_this_turn if player else 0
+    elif t == ExprType.EMBLEM_COUNTDOWN:
+        return (ctx.emblem_countdown or 0) if ctx is not None else 0
     elif t == ExprType.CONTROLLER_CLUES:
         if player is None:
             return 0

@@ -1666,6 +1666,7 @@ def _parse_emblem_definition(raw: dict, source_file: str, ops_parser) -> EmblemD
         "follower_evolved", "follower_destroyed", "amulet_destroyed",
         "card_played", "leader_healed", "death_batch_end",
         "amulet_activated", "card_fused", "attack_declared",
+        "leader_damaged",  # svwb-ai: the emblem owner's leader (owner_event) or another took damage
     })
     for i, rt in enumerate(raw_triggers):
         t_source = f"{error_prefix}/triggers[{i}]"
@@ -3244,6 +3245,9 @@ def _parse_operation(
             f"{target.value} currently requires damage_unit"
         )
 
+    play_mode = raw.get("play_mode")  # svwb-ai: summon in a crystallize mode's form
+    if play_mode is not None and (kind is not EffectKind.SUMMON or not isinstance(play_mode, str) or not play_mode):
+        raise ValueError(f"{source_file}/play_mode card {card_id}: a mode id string, for summon only")
     raw_candidate_extreme = raw.get("candidate_extreme")
     candidate_extreme = None
     if raw_candidate_extreme is not None:
@@ -3785,6 +3789,7 @@ def _parse_operation(
     }
     if kind in {
         EffectKind.GRANT_LAST_WORDS,
+        EffectKind.GRANT_ATTACK_ABILITY,
         EffectKind.GRANT_TURN_END_ABILITY,
         EffectKind.GRANT_EFFECT_DESTROY_IMMUNITY,
     } and target not in grantable_follower_targets:
@@ -3794,6 +3799,7 @@ def _parse_operation(
         )
     if kind in {
         EffectKind.GRANT_LAST_WORDS,
+        EffectKind.GRANT_ATTACK_ABILITY,
         EffectKind.GRANT_TURN_END_ABILITY,
     }:
         if kind is EffectKind.GRANT_TURN_END_ABILITY:
@@ -4673,10 +4679,12 @@ def _parse_operation(
             )
 
     if kind is EffectKind.CONSUME_CLUE:
-        if target is not TargetKind.SELF:
+        # "Consume N clues" on the Clue itself (self), or from another card (all_own_amulets:
+        # only Clue amulets count, and a player has at most one, since a new Clue banishes the old).
+        if target not in {TargetKind.SELF, TargetKind.ALL_OWN_AMULETS}:
             raise ValueError(
                 f"{source_file} card {card_id}: consume_clue requires the self "
-                f"target (the Clue amulet), got {target.value!r}"
+                f"target (the Clue amulet) or all_own_amulets, got {target.value!r}"
             )
         if raw_amount is None or isinstance(raw_amount, (bool, dict)):
             raise ValueError(
@@ -4796,16 +4804,10 @@ def _parse_operation(
         raise ValueError(
             f"{source_file}/class_name_filter card {card_id}: must be a string"
         )
-    deck_cost_min = (
-        raw_cost_min
-        if kind in {EffectKind.DRAW_FILTERED, EffectKind.SUMMON_FROM_DECK}
-        else None
-    )
-    deck_cost_max = (
-        raw_cost_max
-        if kind in {EffectKind.DRAW_FILTERED, EffectKind.SUMMON_FROM_DECK}
-        else None
-    )
+    # change_deck_cost too (svwb-ai): "cards in your deck that cost 6 or more" (Fennie, Legendary Phoenix).
+    _deck_cost_kinds = {EffectKind.DRAW_FILTERED, EffectKind.SUMMON_FROM_DECK, EffectKind.CHANGE_DECK_COST}
+    deck_cost_min = raw_cost_min if kind in _deck_cost_kinds else None
+    deck_cost_max = raw_cost_max if kind in _deck_cost_kinds else None
     raw_deck_costs = raw.get("costs", [])
     if "costs" in raw and kind is not EffectKind.BANISH_DECK_FILTERED:
         raise ValueError(
@@ -5988,6 +5990,7 @@ def _parse_operation(
         highest_base_cost_only=highest_base_cost_only,
         board_filter=board_filter,
         candidate_extreme=candidate_extreme,
+        play_mode=play_mode,
         then_operations=then_ops,
         else_operations=else_ops,
         choose_one_options=choose_one_options,
@@ -6065,6 +6068,8 @@ def _parse_condition(raw: dict, source_path: str, card_id: int) -> Condition:
         ConditionType.CONTROLLER_ENTERED_FOLLOWER_DISTINCT_COUNT_AT_LEAST,
         ConditionType.CONTROLLER_ENTERED_FOLLOWER_COUNT_AT_LEAST,
         ConditionType.LISTENER_ACTIVATION_COUNT_EQUALS,
+        ConditionType.CONTROLLER_NEUTRAL_CARDS_IN_HAND_AND_DECK_AT_LEAST,
+        ConditionType.CONTROLLER_CLUES_AT_LEAST,
     )
     if t in cooperation_threshold_types:
         if "value" not in raw:
