@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import math
 import random
 import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Mapping
 
 import numpy as np
@@ -30,6 +32,7 @@ from swb.rl.opponents import (
     OpponentPool,
     load_external_opponent_manifest,
 )
+from swb.rl.deck_population import assignment_for_episode
 from swb.rl.policy import (
     ENTITY_ACTION_POLICY_ARCHITECTURE,
     LEGACY_POLICY_ARCHITECTURE,
@@ -426,6 +429,10 @@ class PPOTrainer:
         self.completed_episodes = 0
         self.agent_steps = 0
         self.update_count = 0
+        # svwb-ai runtime inputs, not saved in the config, so a resumed run may change them:
+        # a weighted deck population (swb.rl.deck_population) and a per-game JSONL log.
+        self.deck_population: tuple = ()
+        self.game_log_path = None
         self.external_opponent_manifest: ExternalOpponentManifest | None = (
             None
             if self.config.opponent_external_manifest is None
@@ -984,6 +991,24 @@ class PPOTrainer:
             )
         return float(value.item())
 
+    def _log_game(self, assignment: Mapping[str, object], episode) -> None:
+        """Append one finished game to the svwb-ai game log (JSON lines)."""
+        row = {
+            "episode_id": episode.episode_id,
+            "update": self.update_count,
+            "agent_steps_before": self.agent_steps,
+            **{key: assignment.get(key) for key in ("deck_a", "deck_b", "class_a", "class_b", "learner_player")},
+            "opponent_kind": assignment.get("opponent_kind"),
+            "opponent_id": assignment.get("opponent_id"),
+            "winner": episode.winner,
+            "boundary": episode.boundary,
+            "steps": len(episode.records),
+        }
+        path = Path(self.game_log_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+
     def _record_matchup_result(
         self,
         assignment: Mapping[str, object],
@@ -1267,6 +1292,7 @@ class PPOTrainer:
                         self.config.profile_central_timing
                     ),
                     observation_version=self.config.observation_version,
+                    deck_population=self.deck_population,
                 ),
             )
         records: list[_Record] = []
@@ -1336,10 +1362,18 @@ class PPOTrainer:
                 entry = episode_entries[episode.episode_id]
                 policy_assignment = episode_opponents[episode.episode_id]
                 if episode.matchup is None:
-                    class_a, class_b = class_pair_for_episode(
-                        self.config.training_class_ids,
-                        episode.episode_id,
+                    population_decks = (
+                        assignment_for_episode(self.deck_population, self.master_seed, episode.episode_id)
+                        if self.deck_population
+                        else None
                     )
+                    if population_decks is not None:
+                        class_a, class_b = (deck.class_id for deck in population_decks)
+                    else:
+                        class_a, class_b = class_pair_for_episode(
+                            self.config.training_class_ids,
+                            episode.episode_id,
+                        )
                     assignment = {
                         "episode_id": episode.episode_id,
                         "learner_player": (
@@ -1371,6 +1405,8 @@ class PPOTrainer:
                         "opponent_deck": self.config.training_deck,
                         **entry.assignment_metadata(),
                     }
+                    if population_decks is not None:
+                        assignment["deck_a"], assignment["deck_b"] = (deck.deck_id for deck in population_decks)
                     learner_player = policy_assignment.learner_player
                 else:
                     assignment = {
@@ -1411,6 +1447,8 @@ class PPOTrainer:
                     boundary=episode.boundary,
                     agent_steps=len(episode.records),
                 )
+                if self.game_log_path is not None:
+                    self._log_game(assignment, episode)
                 self.completed_episodes += 1
             conversion_seconds += time.perf_counter() - conversion_started
         self.opponent_assignments = self.opponent_assignments[-4096:]

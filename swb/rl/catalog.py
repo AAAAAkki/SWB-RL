@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
@@ -42,6 +42,8 @@ class TrainableCardCatalog:
     catalog_sha256: str
     card_vocabulary_sha256: str
     training_pool_sha256: str
+    # svwb-ai: an explicit, append-only vocabulary order (with_vocabulary); empty means sorted card IDs.
+    vocabulary_order: tuple[int, ...] = ()
 
     @classmethod
     def from_repository(
@@ -238,6 +240,7 @@ class TrainableCardCatalog:
                 self.catalog_sha256,
                 self.card_vocabulary_sha256,
                 self.training_pool_sha256,
+                self.vocabulary_order,
             ),
         )
 
@@ -247,7 +250,23 @@ class TrainableCardCatalog:
 
     @property
     def card_vocabulary(self) -> tuple[int, ...]:
-        return tuple(self.cards_by_id)
+        return self.vocabulary_order or tuple(self.cards_by_id)
+
+    def with_vocabulary(self, order) -> TrainableCardCatalog:
+        """This catalog with an explicit card vocabulary order (svwb-ai's append-only vocabulary).
+
+        The order lists every database card exactly once and may keep cards the database no longer
+        has, so indices never shift when cards are added. Its hash covers the ordered list, so the
+        sorted order reproduces the default hash.
+        """
+        order = tuple(int(card_id) for card_id in order)
+        if len(set(order)) != len(order):
+            raise ValueError("card vocabulary order repeats a card")
+        missing = sorted(set(self.cards_by_id) - set(order))
+        if missing:
+            raise ValueError(f"card vocabulary order lacks {len(missing)} database cards, e.g. {missing[:5]}")
+        digest = hashlib.sha256(json.dumps(list(order), separators=(",", ":")).encode("ascii")).hexdigest()
+        return replace(self, vocabulary_order=order, card_vocabulary_sha256=digest)
 
     def pool(
         self,
@@ -300,6 +319,7 @@ def _restore_catalog(
     catalog_sha256: str,
     card_vocabulary_sha256: str,
     training_pool_sha256: str,
+    vocabulary_order: tuple[int, ...] = (),
 ) -> TrainableCardCatalog:
     return TrainableCardCatalog(
         cards_by_id=MappingProxyType({card.card_id: card for card in cards}),
@@ -312,4 +332,5 @@ def _restore_catalog(
         catalog_sha256=catalog_sha256,
         card_vocabulary_sha256=card_vocabulary_sha256,
         training_pool_sha256=training_pool_sha256,
+        vocabulary_order=vocabulary_order,
     )

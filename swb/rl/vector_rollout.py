@@ -27,6 +27,7 @@ from swb.rl.deck_schedule import (
     deck_matchup_for_episode,
     normalize_opponent_decks,
 )
+from swb.rl.deck_population import MatchJob, PopulationDeck, assignment_for_episode
 from swb.rl.fixed_decks import get_fixed_training_deck
 from swb.rl.runtime import WorkerAssetsSnapshot
 from swb.rl.seeding import episode_seeds
@@ -59,6 +60,13 @@ class RolloutConfig:
     profile_ipc_timing: bool = False
     profile_central_timing: bool = False
     observation_version: str = "v4"
+    # svwb-ai: decks for both seats are drawn per episode from this weighted population
+    # (swb.rl.deck_population); empty keeps the class schedule and random decks.
+    deck_population: tuple[PopulationDeck, ...] = ()
+    # svwb-ai matchup runner (scripts.run_matchup_jobs): episode i plays episode_jobs[i] (decks, engine
+    # seed, first player; central inference only), and greedy_actions plays the most likely action.
+    episode_jobs: tuple[MatchJob, ...] = ()
+    greedy_actions: bool = False
 
     def __post_init__(self) -> None:
         if self.worker_count <= 0:
@@ -339,6 +347,12 @@ def _episode_classes(
     config: RolloutConfig,
     episode_id: int,
 ) -> tuple[int, int]:
+    if config.episode_jobs:
+        job = config.episode_jobs[episode_id]
+        return job.deck_a.class_id, job.deck_b.class_id
+    if config.deck_population:
+        deck_a, deck_b = assignment_for_episode(config.deck_population, config.master_seed, episode_id)
+        return deck_a.class_id, deck_b.class_id
     matchup = _episode_matchup(config, episode_id)
     if matchup is not None:
         return matchup.class_ids
@@ -355,6 +369,12 @@ def _episode_decks(
     class_b: int,
     episode_id: int,
 ):
+    if config.episode_jobs:
+        job = config.episode_jobs[episode_id]
+        return job.deck_a.build(assets.catalog), job.deck_b.build(assets.catalog)
+    if config.deck_population:
+        deck_a, deck_b = assignment_for_episode(config.deck_population, config.master_seed, episode_id)
+        return deck_a.build(assets.catalog), deck_b.build(assets.catalog)
     matchup = _episode_matchup(config, episode_id)
     if matchup is not None:
         recipe_a, recipe_b = matchup.decks
@@ -544,6 +564,9 @@ def _run_central_policy_episode(
     episode_started = time.perf_counter()
     setup_started = time.perf_counter()
     seeds = episode_seeds(config.master_seed, worker_id, episode_id)
+    job = config.episode_jobs[episode_id] if config.episode_jobs else None
+    if job is not None:  # a matchup job fixes its own engine seed
+        seeds = type(seeds)(**{**vars(seeds), "engine_seed": job.engine_seed})
     matchup = _episode_matchup(config, episode_id)
     class_a, class_b = _episode_classes(config, episode_id)
     deck_construction_started = time.perf_counter()
@@ -574,6 +597,7 @@ def _run_central_policy_episode(
         max_agent_steps=config.max_agent_steps,
         training_mode=True,
         match_setup=config.match_setup,
+        **({} if job is None else {"starting_player": job.starting_player}),
     )
     environment_construction_seconds = (
         time.perf_counter() - environment_construction_started
@@ -1071,6 +1095,7 @@ class PolicyVectorRollout:
         *,
         profile_central_timing: bool,
         max_batch_size: int,
+        greedy: bool = False,
     ) -> dict[str, float]:
         import torch
 
@@ -1247,6 +1272,9 @@ class PolicyVectorRollout:
         actions: list[int] = []
         for row, request in enumerate(requests):
             episode_id = int(request[3])
+            if greedy:
+                actions.append(int(torch.argmax(probabilities_cpu[row]).item()))
+                continue
             action_tensor = torch.multinomial(
                 probabilities_cpu[row],
                 1,
@@ -1570,6 +1598,7 @@ class PolicyVectorRollout:
                                 self.config.profile_central_timing
                             ),
                             max_batch_size=self.config.worker_count,
+                            greedy=self.config.greedy_actions,
                         )
                         for key, value in policy_timing.items():
                             if key == "central_max_batch_size":

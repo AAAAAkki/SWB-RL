@@ -17,6 +17,8 @@ from swb.db.repository import CardRepository
 from swb.engine.environment import MATCH_SETUP_OFFICIAL, MATCH_SETUP_VALUES
 from swb.rl.checkpoint import load_checkpoint, save_checkpoint_atomic
 from swb.rl.class_schedule import ALL_CLASS_IDS, CLASS_SCHEDULE_VERSION
+from swb.rl.deck_population import load_deck_population, population_sha256
+from swb.rl.migration import load_card_vocabulary
 from swb.rl.deck_schedule import DECK_MATCHUP_SCHEDULE_VERSION
 from swb.rl.fixed_decks import (
     fixed_training_deck_names,
@@ -158,11 +160,59 @@ def _timed_checkpoint_save(
     }
 
 
+def _worker_assets_snapshot(args: argparse.Namespace) -> WorkerAssetsSnapshot:
+    """Build training assets; rule and coverage paths default to the fork's own."""
+    overrides = {}
+    if args.rules_dir is not None:
+        overrides["rule_directory"] = args.rules_dir
+    if args.coverage_report is not None:
+        overrides["coverage_report"] = args.coverage_report
+    if getattr(args, "card_vocabulary", None) is not None:
+        overrides["card_vocabulary"] = load_card_vocabulary(args.card_vocabulary)
+    return WorkerAssetsSnapshot.build(CardRepository(args.database), **overrides)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Train the shared recurrent masked PPO SWB baseline"
     )
     parser.add_argument("--database", type=Path, default=Path("data/cards.sqlite3"))
+    parser.add_argument(
+        "--rules-dir",
+        type=Path,
+        default=None,
+        help="card rule directory matching --database (default: the fork's data/rules)",
+    )
+    parser.add_argument(
+        "--coverage-report",
+        type=Path,
+        default=None,
+        help=(
+            "rule coverage report matching --database "
+            "(default: the fork's data/reports/rule_coverage.json)"
+        ),
+    )
+    parser.add_argument(
+        "--card-vocabulary",
+        type=Path,
+        default=None,
+        help="svwb-ai: append-only card vocabulary order (JSON); keeps card indices stable as cards are added",
+    )
+    parser.add_argument(
+        "--deck-population",
+        type=Path,
+        default=None,
+        help=(
+            "svwb-ai: JSON deck population; both seats draw their decks from it by weight "
+            "(needs --rollout-workers >= 2; allowed with --resume)"
+        ),
+    )
+    parser.add_argument(
+        "--game-log",
+        type=Path,
+        default=None,
+        help="svwb-ai: append one JSON line per finished game (decks, classes, winner)",
+    )
     parser.add_argument("--total-agent-steps", type=int, default=10_000)
     parser.add_argument("--rollout-steps", type=int, default=256)
     parser.add_argument("--rollout-workers", type=int, default=1)
@@ -422,7 +472,7 @@ def main() -> None:
             )
         training_class_ids = (fixed_deck.class_id,)
 
-    snapshot = WorkerAssetsSnapshot.build(CardRepository(args.database))
+    snapshot = _worker_assets_snapshot(args)
     if args.resume is not None:
         trainer = load_checkpoint(
             args.resume,
@@ -490,6 +540,13 @@ def main() -> None:
             device=args.device,
         )
         runtime_overrides = {}
+    if args.deck_population is not None:
+        if trainer.config.rollout_workers < 2:
+            parser.error("--deck-population needs --rollout-workers >= 2")
+        if trainer.config.training_deck is not None:
+            parser.error("--deck-population cannot be combined with --training-deck")
+        trainer.deck_population = load_deck_population(args.deck_population, snapshot.catalog)
+    trainer.game_log_path = args.game_log
     if args.total_agent_steps <= trainer.agent_steps:
         parser.error(
             f"target {args.total_agent_steps} must exceed checkpoint progress "
@@ -765,6 +822,14 @@ def main() -> None:
             ),
         },
     }
+    if trainer.deck_population:
+        report["deck_population"] = {
+            "path": str(args.deck_population),
+            "sha256": population_sha256(trainer.deck_population),
+            "decks": len(trainer.deck_population),
+        }
+    if args.game_log is not None:
+        report["game_log"] = str(args.game_log)
     args.metrics_output.parent.mkdir(parents=True, exist_ok=True)
     args.metrics_output.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",

@@ -13000,8 +13000,11 @@ class GameEngine:
             "event_amount": event.amount,
             "event_metadata": dict(event.metadata),
         }
+        # Resolve only this batch's frames; an outer effect still on the stack continues after the
+        # caller stabilizes (deaths first), as Last Words batches already do.
+        parent_effect_depth = len(self.state.effect_stack)
         self._queue_next_card_listener(batch_id)
-        self._continue_effects()
+        self._continue_effects(stop_at_depth=parent_effect_depth)
 
     @staticmethod
     def _turn_end_combo(batch: dict, owner: int) -> int | None:
@@ -13229,8 +13232,9 @@ class GameEngine:
                 else event_metadata.get("batch_record_count")
             ),
         }
+        parent_effect_depth = len(self.state.effect_stack)  # see _dispatch_card_listeners
         self._queue_next_emblem_trigger(batch_id)
-        self._continue_effects()
+        self._continue_effects(stop_at_depth=parent_effect_depth)
 
     def _event_card_filter_matches(
         self,
@@ -13803,8 +13807,9 @@ class GameEngine:
                 for ei in expired
             ],
         }
+        parent_effect_depth = len(self.state.effect_stack)  # see _dispatch_card_listeners
         self._queue_next_emblem_expiration(batch_id)
-        self._continue_effects()
+        self._continue_effects(stop_at_depth=parent_effect_depth)
 
     def _queue_next_emblem_expiration(self, batch_id: int) -> None:
         batch = self._emblem_expiration_batches.get(batch_id)

@@ -34,7 +34,7 @@
     },
     "combat": {
       "path": "data/reports/card_bug_audit/combat_endgame_random_audit.json",
-      "sha256": "03c75858b75e2c9661ae91e9009750f61587b41c91a9e589d5ddd54220b29d1f"
+      "sha256": "181fa0ee4de522d56938ff17d931a1d75e3da0cc0f4cde8397ca0fe031478add"
     },
     "forced": {
       "path": "data/reports/card_bug_audit/forced_scenario_audit.json",
@@ -74,7 +74,7 @@
     }
   },
   "frozen": {
-    "rules_engine_commit": "d4527021a7c7a9f6cde8fb52ed55bac43101af5d",
+    "rules_engine_commit": "795609feb29687b2fc4c9d595ec4b506fe174dfa",
     "catalog_policy_commit": "9699ab97b3c9865b047c29168df284f0a933a3ee",
     "database_sha256": "df069e713a97493c885266b72f303874035beea571147ba14b77c57c9e631376",
     "rules_sha256": "449230d69db016ff99fa27de963f89adc9ac9ac5b54e913991ffe3314e4f2017",
@@ -103,8 +103,8 @@
       "size": 112,
       "sha256": "12598f3acd06e6edb819e3af8ba9299139e85d272adf7b1dca63d93b505ba0da"
     },
-    "tests_sha256": "801bde831969c29730cbf2c29772203c98fa395d20976ba41de3f9229b78a2bd",
-    "scripts_sha256": "ac51a2bbae237fce7de331f2245470801cde06f9b3c717c092b76d5b11286926"
+    "tests_sha256": "94f9fcdfdab426045dfe017d036ae5e4ee9b0c0db5bd1dbffa78ff0538392b81",
+    "scripts_sha256": "52687184abbfc3c77501e58ed23c8f08b857cb91c83174cc118f267fc5759fe7"
   },
   "gates": [
     {
@@ -315,12 +315,12 @@
       },
       "failed_checks": [],
       "metrics": {
-        "rules_engine_commit": "d4527021a7c7a9f6cde8fb52ed55bac43101af5d",
+        "rules_engine_commit": "795609feb29687b2fc4c9d595ec4b506fe174dfa",
         "catalog_policy_commit": "9699ab97b3c9865b047c29168df284f0a933a3ee",
         "database_sha256": "df069e713a97493c885266b72f303874035beea571147ba14b77c57c9e631376",
         "rules_sha256": "449230d69db016ff99fa27de963f89adc9ac9ac5b54e913991ffe3314e4f2017",
         "catalog_sha256": "57a9c1927de54ea5901a02d48d27438211ad9edc24f61ee6bc92d624d707f2f6",
-        "tests_sha256": "801bde831969c29730cbf2c29772203c98fa395d20976ba41de3f9229b78a2bd"
+        "tests_sha256": "94f9fcdfdab426045dfe017d036ae5e4ee9b0c0db5bd1dbffa78ff0538392b81"
       },
       "evidence": [
         "data/cards.sqlite3",

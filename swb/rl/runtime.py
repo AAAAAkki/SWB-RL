@@ -35,14 +35,18 @@ class WorkerAssetsSnapshot:
         *,
         rule_directory: str | Path = ShadowverseEnv.DEFAULT_RULE_DIRECTORY,
         coverage_report: str | Path = DEFAULT_COVERAGE_REPORT,
+        card_vocabulary: tuple[int, ...] | None = None,
     ) -> WorkerAssetsSnapshot:
         rule_path = Path(rule_directory)
         rulebook = RuleBook.from_directory(rule_path)
+        catalog = TrainableCardCatalog.from_repository(
+            repository,
+            coverage_report=coverage_report,
+        )
+        if card_vocabulary is not None:  # svwb-ai: append-only vocabulary order
+            catalog = catalog.with_vocabulary(card_vocabulary)
         return cls(
-            catalog=TrainableCardCatalog.from_repository(
-                repository,
-                coverage_report=coverage_report,
-            ),
+            catalog=catalog,
             rulebook_pickle=pickle.dumps(rulebook, protocol=pickle.HIGHEST_PROTOCOL),
             rulebook_sha256=hash_rule_directory(rule_path),
         )
