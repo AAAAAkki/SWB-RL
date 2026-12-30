@@ -19,7 +19,7 @@
 | 1.15.6 10,000-game stratified sampling | passed | games=10000, strata=98, mask_checks=909158, encountered_cards=824, replays=98 |
 | 1.15.7 bug severity closure | passed | total=8, fixed=8, open_p0=0, open_p1=0 |
 | 1.15.8 portable reproduction collection | passed | confirmed_bugs=8, fixed_bugs=8, portable_package=data/reports/card_bug_audit/repros/SWB-CARD-0008.json, minimized_actions=86 |
-| 1.15.9 frozen implementation manifests | passed | rules_engine_commit=629abae90009d92b0e5a26750b1daac45fd1428b, catalog_policy_commit=9699ab97b3c9865b047c29168df284f0a933a3ee, database_sha256=df069e713a97493c885266b72f303874035beea571147ba14b77c57c9e631376, rules_sha256=449230d69db016ff99fa27de963f89adc9ac9ac5b54e913991ffe3314e4f2017, catalog_sha256=57a9c1927de54ea5901a02d48d27438211ad9edc24f61ee6bc92d624d707f2f6, tests_sha256=91fe386418450d5dc4059f9f3fd9ac7cc9dd6514b5142b06d99bd42c88e82c71 |
+| 1.15.9 frozen implementation manifests | passed | rules_engine_commit=b58a59487253b9df4bad4c1e80f2695688a5fd9a, catalog_policy_commit=9699ab97b3c9865b047c29168df284f0a933a3ee, database_sha256=df069e713a97493c885266b72f303874035beea571147ba14b77c57c9e631376, rules_sha256=449230d69db016ff99fa27de963f89adc9ac9ac5b54e913991ffe3314e4f2017, catalog_sha256=57a9c1927de54ea5901a02d48d27438211ad9edc24f61ee6bc92d624d707f2f6, tests_sha256=161cb70a23a987b47e50979ccdd39840341cf6129e19ae31f6c339b70bfc9e3d |
 
 ## 10,000 局分层采样
 
@@ -31,13 +31,13 @@
 
 ## 冻结标识
 
-- 规则引擎提交：`629abae90009d92b0e5a26750b1daac45fd1428b`
+- 规则引擎提交：`b58a59487253b9df4bad4c1e80f2695688a5fd9a`
 - Catalog 策略提交：`9699ab97b3c9865b047c29168df284f0a933a3ee`
 - 数据库 SHA-256：`df069e713a97493c885266b72f303874035beea571147ba14b77c57c9e631376`
 - 规则 SHA-256：`449230d69db016ff99fa27de963f89adc9ac9ac5b54e913991ffe3314e4f2017`
 - Catalog SHA-256：`57a9c1927de54ea5901a02d48d27438211ad9edc24f61ee6bc92d624d707f2f6`
 - 训练池 SHA-256：`7bdf090f725fcf80bcef59fb42a94d9c2d0b85affd15cde8d838df46016e7146`
-- 测试 SHA-256：`91fe386418450d5dc4059f9f3fd9ac7cc9dd6514b5142b06d99bd42c88e82c71`
+- 测试 SHA-256：`161cb70a23a987b47e50979ccdd39840341cf6129e19ae31f6c339b70bfc9e3d`
 
 ## 已知限制
 

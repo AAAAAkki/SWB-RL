@@ -6282,11 +6282,28 @@ class GameEngine:
                         frame.controller,
                         self.players,
                     )
+                    # svwb-ai: damage to both leaders hits the effect owner's leader first, and
+                    # the first lethal hit decides the game, so the other leader is not hit
+                    # (official Balt Q&A, combat_endgame_random_evidence SWB-COMBAT-OFFICIAL-004).
+                    damages_leaders = operation.kind is EffectKind.DAMAGE_LEADER
+                    if damages_leaders:
+                        own_leader = _leader_target_id(frame.controller)
+                        target_ids = sorted(
+                            target_ids,
+                            key=lambda leader_id: leader_id != own_leader,
+                        )
                     frame.defer_stabilize = True
                     for leader_target_id in target_ids:
                         self._checked_execute(
                             operation, frame, leader_target_id
                         )
+                        if (
+                            damages_leaders
+                            and self.players[
+                                _leader_index_from_target_id(leader_target_id)
+                            ].health <= 0
+                        ):
+                            break
                     frame.defer_stabilize = False
                     frame.next_index += 1
                     self._resolve_event_queue()

@@ -753,7 +753,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 6366,
+        "line": 6383,
         "function": "_continue_effects",
         "owner": "self.random",
         "method": "choice",
@@ -762,7 +762,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 6432,
+        "line": 6449,
         "function": "_continue_effects",
         "owner": "self.random",
         "method": "choice",
@@ -771,7 +771,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 6435,
+        "line": 6452,
         "function": "_continue_effects",
         "owner": "self.random",
         "method": "choice",
@@ -780,7 +780,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 6440,
+        "line": 6457,
         "function": "_continue_effects",
         "owner": "self.random",
         "method": "sample",
@@ -789,7 +789,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 7004,
+        "line": 7021,
         "function": "_set_auto_selected_targets",
         "owner": "self.random",
         "method": "choice",
@@ -798,7 +798,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 7007,
+        "line": 7024,
         "function": "_set_auto_selected_targets",
         "owner": "self.random",
         "method": "choice",
@@ -807,7 +807,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 7011,
+        "line": 7028,
         "function": "_set_auto_selected_targets",
         "owner": "self.random",
         "method": "sample",
@@ -816,7 +816,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 8426,
+        "line": 8443,
         "function": "_continue_turn_start_invocations",
         "owner": "self.random",
         "method": "choice",
@@ -825,7 +825,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 8753,
+        "line": 8770,
         "function": "_draw_filtered",
         "owner": "self.random",
         "method": "choice",
@@ -834,7 +834,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 10034,
+        "line": 10051,
         "function": "_execute_add_random_keywords",
         "owner": "self.random",
         "method": "sample",
@@ -843,7 +843,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 10578,
+        "line": 10595,
         "function": "_execute_replace_deck",
         "owner": "self.random",
         "method": "shuffle",
@@ -852,7 +852,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 10948,
+        "line": 10965,
         "function": "_execute_copy_random_enemy_deck_to_hand",
         "owner": "self.random",
         "method": "sample",
@@ -861,7 +861,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 11060,
+        "line": 11077,
         "function": "_execute_copy_destroyed_followers_to_hand",
         "owner": "self.random",
         "method": "sample",
@@ -870,7 +870,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 11162,
+        "line": 11179,
         "function": "_execute_summon_destroyed_amulets",
         "owner": "self.random",
         "method": "sample",
@@ -879,7 +879,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 11231,
+        "line": 11248,
         "function": "_execute_redraw_hand",
         "owner": "self.random",
         "method": "randint",
@@ -888,7 +888,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 11667,
+        "line": 11684,
         "function": "_execute_transform_hand_from_random_enemy_deck",
         "owner": "self.random",
         "method": "choice",
@@ -897,7 +897,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 11734,
+        "line": 11751,
         "function": "_execute_transform_board_from_random_own_deck",
         "owner": "self.random",
         "method": "choice",
@@ -906,7 +906,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 12239,
+        "line": 12256,
         "function": "_execute_reanimate",
         "owner": "self.random",
         "method": "choice",
@@ -915,7 +915,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 13737,
+        "line": 13754,
         "function": "_execute_choose_one",
         "owner": "self.random",
         "method": "sample",
@@ -924,7 +924,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 14134,
+        "line": 14151,
         "function": "_execute_summon_from_deck",
         "owner": "self.random",
         "method": "choice",
@@ -933,7 +933,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 14666,
+        "line": 14683,
         "function": "_execute_random_distribute",
         "owner": "self.random",
         "method": "randrange",
@@ -942,7 +942,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 14770,
+        "line": 14787,
         "function": "_execute_random_choice",
         "owner": "self.random",
         "method": "sample",
@@ -951,7 +951,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 15115,
+        "line": 15132,
         "function": "_execute_add_card_to_deck",
         "owner": "self.random",
         "method": "randint",
@@ -960,7 +960,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 15219,
+        "line": 15236,
         "function": "_execute_return_to_deck",
         "owner": "self.random",
         "method": "randint",
@@ -969,7 +969,7 @@
       },
       {
         "path": "swb/engine/resolution.py",
-        "line": 15248,
+        "line": 15265,
         "function": "_execute_return_to_deck",
         "owner": "self.random",
         "method": "randint",
