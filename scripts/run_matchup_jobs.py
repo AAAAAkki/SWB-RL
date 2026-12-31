@@ -26,7 +26,7 @@ from swb.rl.checkpoint import load_checkpoint
 from swb.rl.deck_population import load_match_jobs
 from swb.rl.migration import load_card_vocabulary
 from swb.rl.runtime import WorkerAssetsSnapshot
-from swb.rl.vector_rollout import PolicyOpponentAssignment, PolicyVectorRollout, RolloutConfig
+from swb.rl.vector_rollout import CENTRAL_TRANSPORTS, PolicyOpponentAssignment, PolicyVectorRollout, RolloutConfig
 
 OPPONENT_ID = "opponent_checkpoint"
 
@@ -45,6 +45,8 @@ def main() -> None:
     parser.add_argument("--worker-threads", type=int, default=1)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--max-episode-steps", type=int, default=1000)
+    parser.add_argument("--central-transport", choices=CENTRAL_TRANSPORTS, default="queue",
+                        help="shared_memory passes observations through per-worker shared buffers")
     args = parser.parse_args()
 
     overrides = {}
@@ -70,6 +72,7 @@ def main() -> None:
         worker_torch_threads=args.worker_threads,
         episode_jobs=jobs,
         greedy_actions=True,
+        central_transport=args.central_transport,
     )
     assignment = (
         PolicyOpponentAssignment(OPPONENT_ID, "historical", learner_player=0)

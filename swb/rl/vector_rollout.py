@@ -38,6 +38,11 @@ from swb.rl.trajectory import (
 )
 from swb.rl.versioning import ExperimentVersions
 
+# svwb-ai: how central-inference requests and answers travel (RolloutConfig.central_transport).
+CENTRAL_TRANSPORTS = ("queue", "shared_memory")
+# Each worker's request buffer. A v4.1 request is about 74 KB; a larger one goes in the message.
+SHARED_REQUEST_BUFFER_BYTES = 1 << 19
+
 
 @dataclass(frozen=True)
 class RolloutConfig:
@@ -67,6 +72,11 @@ class RolloutConfig:
     # seed, first player; central inference only), and greedy_actions plays the most likely action.
     episode_jobs: tuple[MatchJob, ...] = ()
     greedy_actions: bool = False
+    # svwb-ai: "queue" pickles each request's observation into the one queue every worker
+    # shares. A v4.1 request (about 74 KB) outgrows the 64 KB pipe, so requests cross one at a time
+    # and batches stay near two whatever the worker count. "shared_memory" writes observations into
+    # per-worker shared buffers, queues a small notice, and answers each worker over its own pipe.
+    central_transport: str = "queue"
 
     def __post_init__(self) -> None:
         if self.worker_count <= 0:
@@ -88,6 +98,10 @@ class RolloutConfig:
         if self.central_inference_batch_wait_seconds < 0:
             raise ValueError(
                 "central_inference_batch_wait_seconds must be non-negative"
+            )
+        if self.central_transport not in CENTRAL_TRANSPORTS:
+            raise ValueError(
+                f"central_transport must be one of {CENTRAL_TRANSPORTS}"
             )
         if self.start_method not in mp.get_all_start_methods():
             raise ValueError(f"unsupported multiprocessing start method {self.start_method!r}")
@@ -132,6 +146,53 @@ class RolloutWorkerError(RuntimeError):
 
 
 _PROFILED_POLICY_REQUEST = "profiled_policy_inference"
+
+
+@dataclass(frozen=True)
+class SharedRequestArrays:
+    """Stands in for a request's arrays while they wait in the worker's shared buffer:
+    (dtype, shape, byte offset) per array (svwb-ai shared-memory transport)."""
+
+    layout: tuple[tuple[str, tuple[int, ...], int], ...]
+
+
+def _write_shared_request(
+    buffer: np.ndarray,
+    arrays: tuple[np.ndarray, ...],
+) -> SharedRequestArrays | None:
+    """Copy ``arrays`` into ``buffer`` (uint8) at 8-byte-aligned offsets; None if they don't fit."""
+    contiguous = [np.ascontiguousarray(array) for array in arrays]
+    layout, offset = [], 0
+    for array in contiguous:
+        offset = -(-offset // 8) * 8
+        layout.append((array.dtype.str, tuple(array.shape), offset))
+        offset += array.nbytes
+    if offset > buffer.nbytes:
+        return None
+    for array, (_, _, start) in zip(contiguous, layout):
+        buffer[start:start + array.nbytes] = array.reshape(-1).view(np.uint8)
+    return SharedRequestArrays(tuple(layout))
+
+
+def _read_shared_request(
+    buffer: np.ndarray,
+    shared: SharedRequestArrays,
+) -> tuple[np.ndarray, ...]:
+    """Copies of the arrays a worker wrote: it reuses the buffer once it is answered."""
+    arrays = []
+    for dtype, shape, offset in shared.layout:
+        array = np.empty(shape, dtype=np.dtype(dtype))
+        array.reshape(-1).view(np.uint8)[:] = buffer[offset:offset + array.nbytes]
+        arrays.append(array)
+    return tuple(arrays)
+
+
+def _receive_response(connection) -> tuple | None:
+    """The central process's answer, or None once it closed the pipe (interrupted)."""
+    try:
+        return connection.recv()
+    except EOFError:
+        return None
 
 
 def _profile_policy_request(message: tuple) -> tuple:
@@ -557,6 +618,8 @@ def _run_central_policy_episode(
     output_queue: Any,
     *,
     assignment_wait_seconds: float,
+    request_buffer: np.ndarray | None = None,
+    response_connection: Any = None,
 ) -> None:
 
     from swb.rl.ppo import ObservationFlattener
@@ -638,6 +701,14 @@ def _run_central_policy_episode(
         observation_seconds += time.perf_counter() - observation_started
 
         inference_started = time.perf_counter()
+        shared = (
+            None
+            if request_buffer is None
+            else _write_shared_request(
+                request_buffer,
+                (vector_np, card_indices_np, mask_np),
+            )
+        )
         request = (
             "policy_inference",
             worker_id,
@@ -645,9 +716,11 @@ def _run_central_policy_episode(
             episode_id,
             step_index,
             player_id,
-            vector_np,
-            card_indices_np,
-            mask_np,
+            *(
+                (vector_np, card_indices_np, mask_np)
+                if shared is None
+                else (shared, None, None)
+            ),
         )
         if config.profile_ipc_timing:
             envelope = _profile_policy_request(request)
@@ -663,7 +736,11 @@ def _run_central_policy_episode(
             time.perf_counter() - request_put_started
         )
         response_wait_started = time.perf_counter()
-        response = input_queue.get()
+        response = (
+            input_queue.get()
+            if response_connection is None
+            else _receive_response(response_connection)
+        )
         response_queue_wait_seconds += (
             time.perf_counter() - response_wait_started
         )
@@ -831,6 +908,8 @@ def _policy_worker_main(
     worker_id: int,
     input_queue: Any,
     output_queue: Any,
+    request_buffer: Any = None,
+    response_connection: Any = None,
 ) -> None:
     try:
         import torch
@@ -838,6 +917,11 @@ def _policy_worker_main(
         torch.set_num_threads(config.worker_torch_threads)
         torch.set_num_interop_threads(1)
         assets = snapshot.load()
+        request_view = (
+            None
+            if request_buffer is None
+            else np.frombuffer(request_buffer, dtype=np.uint8)
+        )
         while True:
             assignment_wait_started = time.perf_counter()
             message = input_queue.get()
@@ -861,6 +945,8 @@ def _policy_worker_main(
                     input_queue,
                     output_queue,
                     assignment_wait_seconds=assignment_wait_seconds,
+                    request_buffer=request_view,
+                    response_connection=response_connection,
                 )
             except Exception as exc:
                 output_queue.put((
@@ -999,6 +1085,10 @@ class PolicyVectorRollout:
         self._processes: list[mp.Process] = []
         self._generation = 0
         self.last_timing: dict[str, float] = {}
+        # svwb-ai shared-memory transport: per-worker request buffers and answer pipes.
+        self._request_buffers: list[Any] = []
+        self._request_views: list[np.ndarray] = []
+        self._response_connections: list[Any] = []
 
     @property
     def processes(self) -> tuple[mp.Process, ...]:
@@ -1008,8 +1098,16 @@ class PolicyVectorRollout:
         if self._processes:
             return
         self._output_queue = self._context.Queue()
+        shared = self.config.central_transport == "shared_memory"
         for worker_id in range(self.config.worker_count):
             input_queue = self._context.Queue()
+            transport: tuple = ()
+            if shared:
+                request_buffer = self._context.RawArray(
+                    "B", SHARED_REQUEST_BUFFER_BYTES
+                )
+                answers, answer_sender = self._context.Pipe(duplex=False)
+                transport = (request_buffer, answers)
             process = self._context.Process(
                 target=_policy_worker_main,
                 args=(
@@ -1018,12 +1116,26 @@ class PolicyVectorRollout:
                     worker_id,
                     input_queue,
                     self._output_queue,
+                    *transport,
                 ),
                 name=f"swb-policy-rollout-{worker_id}",
             )
             process.start()
+            if shared:
+                answers.close()  # the worker holds the reading end
+                self._request_buffers.append(request_buffer)
+                self._request_views.append(
+                    np.frombuffer(request_buffer, dtype=np.uint8)
+                )
+                self._response_connections.append(answer_sender)
             self._input_queues.append(input_queue)
             self._processes.append(process)
+
+    def _send_response(self, worker_id: int, response: tuple) -> None:
+        if self._response_connections:
+            self._response_connections[worker_id].send(response)
+        else:
+            self._input_queues[worker_id].put(response)
 
     def _next_message(
         self,
@@ -1056,6 +1168,20 @@ class PolicyVectorRollout:
             message = _decode_profiled_policy_request(
                 message,
                 received_at=received_at,
+            )
+        if (
+            isinstance(message, tuple)
+            and len(message) >= 9
+            and message[0] == "policy_inference"
+            and isinstance(message[6], SharedRequestArrays)
+        ):
+            message = (
+                *message[:6],
+                *_read_shared_request(
+                    self._request_views[int(message[1])],
+                    message[6],
+                ),
+                *message[9:],
             )
         if (
             self.config.profile_central_timing
@@ -1635,7 +1761,7 @@ class PolicyVectorRollout:
                         )
                         if request_received_at is not None:
                             response = (*response, request_received_at)
-                        self._input_queues[worker_id].put(response)
+                        self._send_response(worker_id, response)
                     batch_timing["central_response_dispatch_seconds"] = (
                         time.perf_counter() - dispatch_started
                     )
@@ -1818,6 +1944,8 @@ class PolicyVectorRollout:
     def close(self, *, timeout_seconds: float = 10.0) -> None:
         for input_queue in self._input_queues:
             input_queue.put(None)
+        for connection in self._response_connections:
+            connection.close()  # a worker waiting for an answer reads EOF
         for process in self._processes:
             process.join(timeout_seconds)
         for process in self._processes:
@@ -1830,6 +1958,9 @@ class PolicyVectorRollout:
             self._output_queue.close()
         self._input_queues = []
         self._output_queue = None
+        self._response_connections = []
+        self._request_views = []
+        self._request_buffers = []
 
     def __enter__(self) -> PolicyVectorRollout:
         self.start()

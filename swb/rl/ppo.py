@@ -90,6 +90,8 @@ class PPOConfig:
     training_deck: str | None = None
     opponent_decks: tuple[str, ...] = ()
     match_setup: str = MATCH_SETUP_OFFICIAL
+    # svwb-ai: how rollout workers reach central inference (swb.rl.vector_rollout.RolloutConfig).
+    central_transport: str = "queue"
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -155,6 +157,12 @@ class PPOConfig:
         if self.opponent_batching_mode not in OPPONENT_BATCHING_MODES:
             raise ValueError(
                 f"unsupported opponent batching mode {self.opponent_batching_mode!r}"
+            )
+        from swb.rl.vector_rollout import CENTRAL_TRANSPORTS
+
+        if self.central_transport not in CENTRAL_TRANSPORTS:
+            raise ValueError(
+                f"central_transport must be one of {CENTRAL_TRANSPORTS}"
             )
         if self.training_deck is not None:
             fixed_deck = get_fixed_training_deck(self.training_deck)
@@ -1293,6 +1301,7 @@ class PPOTrainer:
                     ),
                     observation_version=self.config.observation_version,
                     deck_population=self.deck_population,
+                    central_transport=self.config.central_transport,
                 ),
             )
         records: list[_Record] = []

@@ -29,6 +29,7 @@ CHECKPOINT_CONFIG_OVERRIDE_FIELDS = frozenset({
     "rollout_workers",
     "rollout_worker_torch_threads",
     "central_inference_batch_wait_seconds",
+    "central_transport",
     "opponent_current_weight",
     "opponent_random_weight",
     "opponent_fixed_weight",

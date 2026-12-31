@@ -63,6 +63,7 @@ class TrainPPOCommandTests(unittest.TestCase):
                 "central_inference_batch_wait_seconds",
                 "opponent_model_cache_size",
                 "opponent_model_cache_max_bytes",
+                "central_transport",
             },
         )
 

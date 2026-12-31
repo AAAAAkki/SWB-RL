@@ -32,6 +32,7 @@ from swb.rl.policy import (
 from swb.rl.opponents import OPPONENT_BATCHING_MODES
 from swb.rl.profiling import training_timing_report
 from swb.rl.runtime import WorkerAssetsSnapshot
+from swb.rl.vector_rollout import CENTRAL_TRANSPORTS
 
 
 RUNTIME_OVERRIDE_FIELDS = (
@@ -40,6 +41,7 @@ RUNTIME_OVERRIDE_FIELDS = (
     "central_inference_batch_wait_seconds",
     "opponent_model_cache_size",
     "opponent_model_cache_max_bytes",
+    "central_transport",
 )
 
 
@@ -51,6 +53,7 @@ def _resume_runtime_config(
     central_inference_batch_wait_ms: float,
     opponent_model_cache_size: int = 32,
     opponent_model_cache_max_mib: int = 1024,
+    central_transport: str | None = None,
 ) -> PPOConfig:
     return replace(
         config,
@@ -62,6 +65,11 @@ def _resume_runtime_config(
         opponent_model_cache_size=opponent_model_cache_size,
         opponent_model_cache_max_bytes=(
             opponent_model_cache_max_mib * 1024 * 1024
+        ),
+        central_transport=(
+            config.central_transport
+            if central_transport is None
+            else central_transport
         ),
     )
 
@@ -81,6 +89,7 @@ def _resume_config_overrides(
             "opponent_model_cache_max_bytes": (
                 args.opponent_model_cache_max_mib * 1024 * 1024
             ),
+            "central_transport": args.central_transport,
         })
     if args.resume_opponent_pool_overrides:
         overrides.update({
@@ -221,6 +230,15 @@ def main() -> None:
         "--central-inference-batch-wait-ms",
         type=float,
         default=0.5,
+    )
+    parser.add_argument(
+        "--central-transport",
+        choices=CENTRAL_TRANSPORTS,
+        default="queue",
+        help=(
+            "svwb-ai: shared_memory passes observations to central inference "
+            "through per-worker shared buffers (see RolloutConfig)"
+        ),
     )
     parser.add_argument("--max-episode-steps", type=int, default=256)
     parser.add_argument("--sequence-length", type=int, default=32)
@@ -528,6 +546,7 @@ def main() -> None:
                 central_inference_batch_wait_seconds=(
                     args.central_inference_batch_wait_ms / 1000.0
                 ),
+                central_transport=args.central_transport,
                 training_class_ids=training_class_ids,
                 training_deck=args.training_deck,
                 opponent_decks=(
