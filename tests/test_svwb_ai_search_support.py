@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ import numpy as np
 from swb.db.repository import CardRepository
 from swb.engine import ShadowverseEnv
 from swb.rl.action_guard import FusionCancelActionGuard
+from swb.rl.catalog import DEFAULT_COVERAGE_REPORT
 from swb.rl.checkpoint import save_checkpoint_atomic
 from swb.rl.policy import ENTITY_ACTION_POLICY_ARCHITECTURE
 from swb.rl.ppo import PPOConfig, PPOTrainer
@@ -34,8 +36,8 @@ CONFIG = PPOConfig(
 class NetworkEvaluatorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        snapshot = WorkerAssetsSnapshot.build(CardRepository(DATABASE))
-        checkpoint = Path(tempfile.mkdtemp()) / "net.pt"
+        cls.snapshot = snapshot = WorkerAssetsSnapshot.build(CardRepository(DATABASE))
+        cls.checkpoint = checkpoint = Path(tempfile.mkdtemp()) / "net.pt"
         save_checkpoint_atomic(checkpoint, PPOTrainer(snapshot, master_seed=5, config=CONFIG))
         cls.network = NetworkEvaluator(checkpoint, snapshot)
         rng = random.Random(2)
@@ -43,6 +45,33 @@ class NetworkEvaluatorTests(unittest.TestCase):
 
     def _env(self) -> ShadowverseEnv:
         return self.network.new_env(*self.decks, class_a=2, class_b=4, seed=9, starting_player=1)
+
+    def test_the_same_cards_built_elsewhere_load_only_when_allowed(self) -> None:
+        # The coverage report records the paths it was built from, so another machine's build of the
+        # same cards has other card-pool hashes.
+        report = json.loads(DEFAULT_COVERAGE_REPORT.read_text(encoding="utf-8"))
+        report.setdefault("generated_from", {})["database"] = "/elsewhere/data/cards.sqlite3"
+        moved = Path(tempfile.mkdtemp()) / "rule_coverage.json"
+        moved.write_text(json.dumps(report), encoding="utf-8")
+        elsewhere = WorkerAssetsSnapshot.build(CardRepository(DATABASE), coverage_report=moved)
+        with self.assertRaisesRegex(ValueError, "Incompatible experiment versions"):
+            NetworkEvaluator(self.checkpoint, elsewhere)
+        loaded = NetworkEvaluator(self.checkpoint, elsewhere, allow_card_pool_change=True)
+        self.assertEqual(sorted(loaded.card_pool_changes), ["catalog_sha256", "coverage_report_sha256"])
+        self.assertEqual(self.network.card_pool_changes, [])
+        env = self._env()
+        player = env.decision_player
+        mask = FusionCancelActionGuard().policy_mask(env, player, env.action_mask())
+        strict = self.network.evaluate(env, player, self.network.initial_hidden(), mask)
+        tolerant = loaded.evaluate(env, player, loaded.initial_hidden(), mask)
+        self.assertTrue(np.array_equal(strict[0], tolerant[0]))
+        self.assertEqual(strict[1], tolerant[1])
+
+    def test_a_reordered_vocabulary_is_refused_even_when_card_pools_may_differ(self) -> None:
+        reordered = tuple(reversed(self.snapshot.catalog.card_vocabulary))
+        snapshot = WorkerAssetsSnapshot.build(CardRepository(DATABASE), card_vocabulary=reordered)
+        with self.assertRaisesRegex(ValueError, "prefix"):
+            NetworkEvaluator(self.checkpoint, snapshot, allow_card_pool_change=True)
 
     def test_evaluate_gives_probabilities_on_legal_actions_and_a_bounded_value(self) -> None:
         env = self._env()

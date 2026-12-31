@@ -11,6 +11,13 @@
 
 ``new_env`` builds a game the way the rollout builds matchup jobs: official setup, the given engine
 seed and first player. ``action_kind`` names an action index of the layout.
+
+Checkpoints load strictly by default. ``allow_card_pool_change`` also loads one whose card-pool
+hashes (catalog, rulebook, coverage report, training pool) differ from the snapshot's, with the
+checks of ``swb.rl.migration``: layout and configuration stay strict, the checkpoint's vocabulary
+must be a prefix of the snapshot's, and new cards' embedding rows start at zero. The same cards
+built on two machines differ this way, because the coverage report records the paths it was
+built from and the test files that name each card.
 """
 
 from __future__ import annotations
@@ -22,10 +29,12 @@ import torch
 
 from swb.db.repository import CardRepository
 from swb.engine import ShadowverseEnv
-from swb.rl.checkpoint import load_checkpoint
+from swb.rl.checkpoint import _load_payload, load_checkpoint
 from swb.rl.evaluation import _policy_observation
-from swb.rl.migration import load_card_vocabulary
+from swb.rl.migration import EMBEDDING_KEY, _pad_rows, check_migration, load_card_vocabulary
+from swb.rl.ppo import PPOConfig, PPOTrainer
 from swb.rl.runtime import WorkerAssetsSnapshot
+from swb.rl.versioning import ExperimentVersions
 
 MAX_GAME_TURNS = 200  # the rollout's default (RolloutConfig.max_game_turns)
 
@@ -56,8 +65,19 @@ def action_kind(action: int) -> str:
 class NetworkEvaluator:
     """A loaded checkpoint answering "what would you play here, and who is winning?"."""
 
-    def __init__(self, checkpoint: Path, snapshot: WorkerAssetsSnapshot, *, device: str = "cpu") -> None:
-        self.trainer = load_checkpoint(Path(checkpoint), snapshot, device=device, restore_rng_state=False)
+    def __init__(
+        self,
+        checkpoint: Path,
+        snapshot: WorkerAssetsSnapshot,
+        *,
+        device: str = "cpu",
+        allow_card_pool_change: bool = False,
+    ) -> None:
+        if allow_card_pool_change:
+            self.trainer, self.card_pool_changes = _load_across_card_pools(Path(checkpoint), snapshot, device)
+        else:
+            self.trainer = load_checkpoint(Path(checkpoint), snapshot, device=device, restore_rng_state=False)
+            self.card_pool_changes = []  # the card-pool hashes that differ from the checkpoint's
         self.trainer.model.eval()
         self.model = self.trainer.model
         self.flattener = self.trainer.flattener
@@ -77,6 +97,7 @@ class NetworkEvaluator:
         coverage_report: Path | None = None,
         card_vocabulary: Path | None = None,
         device: str = "cpu",
+        allow_card_pool_change: bool = False,
     ) -> NetworkEvaluator:
         overrides = {}
         if rules_dir is not None:
@@ -86,7 +107,7 @@ class NetworkEvaluator:
         if card_vocabulary is not None:
             overrides["card_vocabulary"] = load_card_vocabulary(card_vocabulary)
         snapshot = WorkerAssetsSnapshot.build(CardRepository(database), **overrides)
-        return cls(checkpoint, snapshot, device=device)
+        return cls(checkpoint, snapshot, device=device, allow_card_pool_change=allow_card_pool_change)
 
     def initial_hidden(self) -> torch.Tensor:
         return self.model.initial_state(1, device=self.device)
@@ -141,3 +162,25 @@ class NetworkEvaluator:
         )
         env.reset(seed=seed)
         return env
+
+
+def _load_across_card_pools(
+    checkpoint: Path, snapshot: WorkerAssetsSnapshot, device: str
+) -> tuple[PPOTrainer, list[str]]:
+    """The checkpoint's network for ``snapshot``'s card pool, as ``migrate_checkpoint`` would write
+    it, without the optimizer and without writing a file."""
+    payload = _load_payload(checkpoint)
+    state = payload["trainer"]
+    config = PPOConfig(**state["config"])
+    if config.observation_version != "v4.1":
+        raise ValueError(f"only observation v4.1 checkpoints load across card pools, not {config.observation_version}")
+    trainer = PPOTrainer(snapshot, master_seed=int(state["master_seed"]), config=config, device=device)
+    model_state = dict(payload["model_state"])
+    saved_rows = int(model_state[EMBEDDING_KEY].shape[0])
+    info = check_migration(ExperimentVersions(**payload["versions"]), trainer, saved_rows - 1)
+    rows = int(trainer.model.state_dict()[EMBEDDING_KEY].shape[0])
+    model_state[EMBEDDING_KEY] = _pad_rows(model_state[EMBEDDING_KEY], rows)
+    trainer.model.load_state_dict(model_state)
+    trainer.agent_steps = int(state["agent_steps"])
+    trainer.update_count = int(state["update_count"])
+    return trainer, list(info["changed"])
